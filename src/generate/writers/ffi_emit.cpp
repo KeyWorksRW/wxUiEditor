@@ -25,7 +25,8 @@
 #include <vector>
 
 #include <wx/file.h>
-#include <wx/utils.h>  // wxGetEnv
+#include <wx/stockitem.h>  // wxIsStockID
+#include <wx/utils.h>      // wxGetEnv
 
 #include "code.h"                        // Code -- descriptor-driven primitives
 #include "embed_image.h"                 // EmbeddedImage::base_image().array_name
@@ -663,6 +664,21 @@ namespace ffi_emit_detail
                 // A submenu node is a wxMenu as well, so its caption lives in `label` too.
                 return StringArg(code, node->as_string(prop_label));
             }
+            // A static text's caption lives in `label`, not `value`.
+            if (node->is_Gen(gen_wxStaticText))
+            {
+                return StringArg(code, node->as_string(prop_label));
+            }
+            // A button's caption lives in `label`, not `value`.
+            if (node->is_Gen(gen_wxButton))
+            {
+                return StringArg(code, node->as_string(prop_label));
+            }
+            // A check box's caption lives in `label`, not `value`.
+            if (node->is_Gen(gen_wxCheckBox))
+            {
+                return StringArg(code, node->as_string(prop_label));
+            }
             return StringArg(code, node->as_string(prop_value));
         }
         if (param_name == "value" || param_name == "label")
@@ -732,6 +748,27 @@ namespace ffi_emit_detail
         {
             return node->HasValue(prop_flags) ? RenderConstants(code, node->as_string(prop_flags)) :
                                                 "0";
+        }
+        // wxSlider ctor: init, minVal and maxVal. A literal 0 for all three trips wxWidgets'
+        // "minValue < maxValue" assert in wxSlider::Create(), so each argument reads its own
+        // property. Descriptors spell the bounds `minVal|minval|min_val` and
+        // `maxVal|maxval|max_val` depending on the language.
+        if (param_name == "init")
+        {
+            return std::to_string(node->as_int(prop_position));
+        }
+        if (param_name == "minVal" || param_name == "minval" || param_name == "min_val")
+        {
+            return std::to_string(node->as_int(prop_minValue));
+        }
+        if (param_name == "maxVal" || param_name == "maxval" || param_name == "max_val")
+        {
+            return std::to_string(node->as_int(prop_maxValue));
+        }
+        // wxGauge ctor: the range. `rng` is Go's spelling of the same parameter.
+        if (param_name == "range" || param_name == "rng")
+        {
+            return std::to_string(node->as_int(prop_range));
         }
         if (param_name == "helpstr" || param_name == "help")
         {
@@ -1246,14 +1283,76 @@ namespace ffi_emit_detail
                param_type.contains("ptr") || param_type.ends_with('*');
     }
 
-    // Emits one wxMenuItem.  The preferred shape is the descriptor's `wxMenu.append_by_id`
-    // role -- the call every port proves (`AppendById`, `append_by_id!`, `Menu::append_by_id`,
-    // `wx_menu_append_by_id`).  It carries the item's id and needs no wxMenuItem constructor,
-    // which is why lua and rust (a parameterless ctor) and fortran (its `submenu` parameter
-    // cannot be absent) can emit it.  The ctor + `append` pair stays as the fallback for a
-    // descriptor that publishes only the item shape.
+    // A menu item that carries a label, or an id that is not a wxWidgets stock id, cannot use
+    // the id-only append: wxMenuItemBase::SetItemLabel() accepts an empty label only when
+    // wxIsStockID(GetId()) is true (src/common/menucmn.cpp), so `Append(wxID_ANY)` asserts. The
+    // labelled overload needs no wxMenuItem handle, which is why lua and rust (a parameterless
+    // ctor) and fortran (its `submenu` parameter cannot be absent) can emit it. The descriptor
+    // publishes no role for that overload, so the call is spelled per lane, exactly as
+    // EmitSubMenuAppend() does; every spelling is a thin call to wxMenu_Append
+    // (kwxFFI/include/kwx_classes.h), the wxWidgets wxMenu::Append(id, text, help, isCheckable)
+    // surface:
+    //   kwxGO/wx/menu_gen.go             Append(id, text, help, isCheckable)
+    //   kwxJulia/wx/wxmenu_gen.jl        Base.append!(menu, id, text, help, isCheckable)
+    //   kwxLuaJIT/wx/wxmenu_gen.lua      M:Append(id, text, help, isCheckable)
+    //   kwxRust/wx/src/menu.rs           append(id, text, help, is_checkable)
+    //   kwxTypeScript/wx/wxMenu_gen.ts   Append(id, text, help, isCheckable)
+    //   kwxFortran/wx/wx_menu.f90        wx_menu_append(self, id, text, help, ischeckable)
+    void EmitLabelledMenuItem(EmitContext& ctx, Node* item_node, const std::string& menu_name)
+    {
+        std::string id = RenderConstants(ctx.code, item_node->as_string(prop_id));
+        if (id.empty())
+        {
+            id = ctx.code.FfiConstant("ID_ANY");
+        }
+        const std::string label = StringArg(ctx.code, item_node->as_string(prop_label));
+        const std::string help = StringArg(ctx.code, "");
+        const std::string checkable = ctx.code.FfiBoolLiteral(false);
+
+        Code statement(item_node, ctx.language);
+        switch (ctx.language)
+        {
+            case GenLang::go:
+            case GenLang::typescript:
+                statement.Str(menu_name).Str(".Append(").Str(id);
+                break;
+            case GenLang::fortran:
+                statement.Str("call wx_menu_append(").Str(menu_name).Str(", ").Str(id);
+                break;
+            case GenLang::julia:
+                statement.Str("append!(").Str(menu_name).Str(", ").Str(id);
+                break;
+            case GenLang::luajit:
+                statement.Str(menu_name).Str(":Append(").Str(id);
+                break;
+            case GenLang::rust:
+                statement.Str(menu_name).Str(".append(").Str(id);
+                break;
+            default:
+                ctx.ok = false;
+                return;
+        }
+        statement.Str(", ").Str(label).Str(", ").Str(help).Str(", ").Str(checkable).Str(")");
+        WriteStatement(ctx, statement, "wxMenu", menu_name, "append_label", "append_label");
+    }
+
+    // Emits one wxMenuItem.  A stock id with an empty label uses the descriptor's
+    // `wxMenu.append_by_id` role -- the call every port proves (`AppendById`, `append_by_id!`,
+    // `Menu::append_by_id`, `wx_menu_append_by_id`).  It carries the item's id and needs no
+    // wxMenuItem constructor, which is why lua and rust (a parameterless ctor) and fortran (its
+    // `submenu` parameter cannot be absent) can emit it.  Anything else takes the labelled
+    // append above; the ctor + `append` pair stays as the fallback only for a descriptor that
+    // publishes no id form.
     void EmitMenuItem(EmitContext& ctx, Node* item_node, const std::string& menu_name)
     {
+        const bool is_stock_id = wxIsStockID(static_cast<wxWindowID>(item_node->as_id(prop_id)));
+        const bool has_label = !item_node->as_string(prop_label).empty();
+        if (has_label || !is_stock_id)
+        {
+            EmitLabelledMenuItem(ctx, item_node, menu_name);
+            return;
+        }
+
         if (HasRole(ctx.language, "wxMenu", "append_by_id"))
         {
             FfiUiCall append_call;
@@ -2043,12 +2142,23 @@ bool EmitFfiFormBody(Code& code, WriteCode* writer, Node* form, const FfiFormInf
                        "create_statusbar", "create_statusbar");
     }
 
-    // Attach the form's first sizer
-    if (form->get_ChildCount() && form->get_Child(0)->is_Sizer())
+    // Attach the form's first sizer. It is not always child 0: quick.wxui declares the menu bar,
+    // the status bar and a rich text control before the delta sizer, and examining only child 0
+    // left the sizer constructed but never attached.
+    Node* first_sizer = nullptr;
+    for (const auto& child: form->get_ChildNodePtrs())
     {
-        const std::string sizer_name = NodeVarName(form->get_Child(0), ctx.language);
+        if (child->is_Sizer())
+        {
+            first_sizer = child.get();
+            break;
+        }
+    }
+    if (first_sizer != nullptr)
+    {
+        const std::string sizer_name = NodeVarName(first_sizer, ctx.language);
         const std::string sizer_ref =
-            MethodArg(ctx.code, PointerRef(ctx.language, form->get_Child(0), sizer_name));
+            MethodArg(ctx.code, PointerRef(ctx.language, first_sizer, sizer_name));
         const std::string args = sizer_ref + ", " + ctx.code.FfiBoolLiteral(true);
         EmitMethodStatement(ctx, form, std::string(form->get_DeclName()), "set_sizer",
                             form_receiver, args, std::string(form->get_DeclName()), form_receiver);

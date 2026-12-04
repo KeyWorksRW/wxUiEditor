@@ -1,0 +1,11 @@
+# Pinned toolchain for the Rust providers.
+#
+# The C++ side of this repository is built with the clang/clang64 (MinGW)
+# flavour of the Windows toolchain, so the default Rust target is the matching
+# `x86_64-pc-windows-gnullvm` triple. `x86_64-pc-windows-gnu` is declared as the
+# documented fallback for link-time diagnostics; the pinned default never
+# changes (see cmake/rust_modules.cmake).
+[toolchain]
+channel = "stable"
+profile = "minimal"
+targets = ["x86_64-pc-windows-gnullvm", "x86_64-pc-windows-gnu"]

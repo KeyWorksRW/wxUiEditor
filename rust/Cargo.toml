@@ -1,0 +1,15 @@
+# Rust workspace for the Rust providers of the helptext data layer.
+#
+# `panic = "abort"` is rooted here, at the workspace root, because cargo ignores
+# a per-crate panic setting for workspace members. A panic must never unwind
+# across the C ABI into C++ (undefined behaviour), so the abort strategy is a
+# workspace-wide invariant rather than a per-crate choice.
+[workspace]
+resolver = "2"
+members = ["ftsrch", "cppmark"]
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"

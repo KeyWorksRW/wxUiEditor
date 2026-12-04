@@ -63,6 +63,18 @@ endforeach()
 # above stay focused on their own comparisons.
 add_subdirectory(cli)
 
+# ###################### Provider parity (tests/rust_parity/) #######################
+# Differential verification of the C++ and Rust ftsrch/cppmark providers. The script
+# configures two tools/build_resources trees (both WXUI_RUST_* options OFF and ON),
+# builds the `parity` tool in each, runs both over the committed corpus, and diffs the
+# artifacts. Registered here only so CTest can invoke it; the tool itself is built in
+# tools/build_resources, not this tree, because that project never fetches wxWidgets.
+add_test(NAME rust_parity
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/rust_parity/compare.py)
+set_tests_properties(rust_parity PROPERTIES
+    LABELS rust
+    TIMEOUT 1800)
+
 # ###################### Unit tests (Catch2 v3) #######################
 # The display-free logic (the wxue:: string helpers and the text-diff engine) is compiled into
 # the wxui_core static library, which both wxUiEditor and wxui_tests link -- the tests therefore

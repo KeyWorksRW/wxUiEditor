@@ -184,6 +184,12 @@ include(FetchContent)
 # Suppress verbose FetchContent git output (CMake 3.30+)
 set(FETCHCONTENT_QUIET ON)
 
+# ###################### Rust provider options #######################
+# Must be included before the ftsrch/cppmark subdirectories so both provider
+# options are fixed before either library decides which sources to build.
+
+include(${CMAKE_CURRENT_LIST_DIR}/cmake/rust_modules.cmake)
+
 # ###################### Snowball stemmer #######################
 # Vendored Snowball C stemming library — word normalization for full-text search.
 # Upstream: https://snowballstem.org  (see 3rdparty/Snowball/README.md)

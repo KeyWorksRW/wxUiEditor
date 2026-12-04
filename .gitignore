@@ -8,6 +8,7 @@ build-dbg/
 build-fork/
 build-fedora/
 build-ubuntu/
+rust/target/
 
 # All test assets live under tests/. Individual subdirectories are re-included below;
 # everything else in tests/ is scratch space and is not tracked.
@@ -17,6 +18,7 @@ tests/*
 !tests/scripts/
 !tests/unit/
 !tests/issues/
+# !tests/rust_parity/
 deno.jsonc
 
 src/generate/ffi_ui/*.json

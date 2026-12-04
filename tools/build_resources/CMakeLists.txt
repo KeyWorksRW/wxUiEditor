@@ -45,6 +45,12 @@ target_compile_definitions(miniz PRIVATE USE_EXTERNAL_MZCRC)
 target_link_libraries(miniz PRIVATE libdeflate_static)
 target_sources(miniz PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../src/helptext/data/miniz_crc32_wrapper.c)
 
+# ###################### Rust provider options #######################
+# Must be included before the ftsrch/cppmark subdirectories so both provider
+# options are fixed before either library decides which sources to build.
+
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/rust_modules.cmake)
+
 # ###################### Snowball stemmer #######################
 # Snowball C stemming library — word normalization for full-text search.
 # Vendored source (see 3rdparty/Snowball/README.md); built as a static library.
@@ -82,6 +88,36 @@ add_executable(build_resources
     main.cpp
     # ${CMAKE_CURRENT_SOURCE_DIR}/../../src/pugixml/pugixml.cpp
 )
+
+# ###################### Provider parity tool #######################
+# Builds tests/rust_parity/parity_main.cpp against whichever providers this
+# tree selected. tests/rust_parity/compare.py configures two trees (both
+# providers OFF and both ON) and compares the artifacts. Registered here rather
+# than in the root tests/CMakeLists.txt because this project already builds
+# ftsrch/cppmark and never fetches wxWidgets, so a two-tree comparison is cheap.
+option(WXUI_BUILD_PARITY_TOOL "Build the provider-comparison tool" OFF)
+
+if(WXUI_BUILD_PARITY_TOOL)
+    add_executable(parity ${CMAKE_CURRENT_LIST_DIR}/../../tests/rust_parity/parity_main.cpp)
+
+    set_target_properties(parity PROPERTIES
+        CXX_STANDARD 23
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+        # Keep each tree's binary in its own build dir: the project-wide
+        # CMAKE_RUNTIME_OUTPUT_DIRECTORY points at the shared bin/, which the
+        # two comparison trees would otherwise overwrite in turn.
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+
+    # snowball_stemmer and uni-algo::uni-algo are explicit because the C++
+    # provider's public headers need them; they are harmless when the Rust
+    # provider is active (ftsrch already links both PUBLIC).
+    target_link_libraries(parity PRIVATE
+        ftsrch
+        cppmark
+        snowball_stemmer
+        uni-algo::uni-algo)
+endif()
 
 # Debug builds produce build_resourcesD.exe / build_resourcesD
 set_target_properties(build_resources PROPERTIES DEBUG_POSTFIX "D")

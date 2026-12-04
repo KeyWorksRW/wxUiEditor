@@ -1,0 +1,15 @@
+[package]
+name = "ftsrch_core"
+version = "0.1.0"
+edition = "2024"
+# Apache-2.0 to match the repository licence in ../../LICENSE.
+license = "Apache-2.0"
+publish = false
+
+[lib]
+# The C++ side links this crate as a static archive (libftsrch_core.a).
+crate-type = ["staticlib"]
+
+[dependencies]
+unicode-segmentation = "1.13"
+unicode-case-mapping = "1.0"

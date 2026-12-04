@@ -1,0 +1,16 @@
+[package]
+name = "cppmark_core"
+version = "0.1.0"
+edition = "2024"
+# Apache-2.0 to match the repository licence in ../../LICENSE.
+license = "Apache-2.0"
+publish = false
+
+[lib]
+# The C++ side links this crate as a static archive (libcppmark_core.a).
+crate-type = ["staticlib"]
+
+[dependencies]
+# `html` is the renderer used in Phase 4; the `getopts` default feature is only
+# for the upstream CLI example and is not wanted in this build.
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }

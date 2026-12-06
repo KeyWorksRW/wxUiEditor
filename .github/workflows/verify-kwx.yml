@@ -2,9 +2,9 @@ name: verify-kwx
 
 # The cycle gate for all eight repositories.
 #
-# Everything is built from source in this workflow: wxUiEditor (Debug), kwxgen
-# (Release) and the six kwx language repositories. No unpublished binary is
-# consumed. The generation binary is ALWAYS bin/Debug/wxUiEditorD.exe --
+# Everything is built from source in this workflow: wxUiEditor (Debug) and the
+# six kwx language repositories. No unpublished binary is consumed. The
+# generation binary is ALWAYS bin/Debug/wxUiEditorD.exe --
 # bin/Release/wxUiEditor.exe is the interactive editor, and
 # bin/Debug/wxUiEditor.exe / bin/Release/wxUiEditorD.exe are hardlinks of the
 # opposite configuration, so neither is ever a gate input.
@@ -15,12 +15,12 @@ name: verify-kwx
 # workspace root must hold wxUiEditor, kwxFFI, quick and the six kwx repos.
 #
 # Trigger policy (recorded in .private/kwxCycle.md §11):
-#   pull_request   build-editor, build-kwxgen, generate and emitter run and are
+#   pull_request   build-editor, generate and emitter run and are
 #                  merge-blocking. `port` runs only when the PR carries the
 #                  `ci-port` label, because it re-proves assertions against
 #                  hand-written code no PR in this repository can change.
-#   schedule       all five jobs, including port (daily drift check).
-#   dispatch       all five; `full` forces port on any ref.
+#   schedule       all four jobs, including port (daily drift check).
+#   dispatch       all four; `full` forces port on any ref.
 #
 # Never report PASS from a build alone. Both GUI jobs end with a guard that
 # requires a driven verdict for every lane: a lane whose drive column is `-`
@@ -97,59 +97,19 @@ jobs:
           retention-days: 3
 
   # ---------------------------------------------------------------------------
-  # build-kwxgen: descriptor generator, built from the kwxFFI source tree.
-  # ---------------------------------------------------------------------------
-  build-kwxgen:
-    name: build kwxgen (Release)
-    runs-on: windows-2025-vs2026
-    timeout-minutes: 60
-    steps:
-      - name: Checkout kwxFFI
-        uses: actions/checkout@v7
-        with:
-          repository: KeyWorksRW/kwxFFI
-          path: kwxFFI
-
-      - name: Setup CMake 4.2+
-        uses: lukka/get-cmake@latest
-        with:
-          cmakeVersion: '~4.2.0'
-
-      # kwxgen is a standalone CMake project under kwxFFI/kwxgen; configuring it
-      # directly avoids building kwxFFI and wxWidgets for a generator-only job.
-      # CMAKE_RUNTIME_OUTPUT_DIRECTORY in kwxgen/CMakeLists.txt resolves to
-      # kwxFFI/kwxgen/bin/<Config>, which is the path .tts/gen_ffi_ui.sh looks for.
-      - name: Configure kwxgen
-        run: cmake -G "Visual Studio 18 2026" -S kwxFFI/kwxgen -B kwxFFI/kwxgen/build-ci -DCMAKE_BUILD_TYPE=Release
-
-      - name: Build kwxgen (Release)
-        run: cmake --build kwxFFI/kwxgen/build-ci --config Release --target kwxgen
-
-      - name: Require kwxgen.exe
-        shell: pwsh
-        run: |
-          $bin = 'kwxFFI/kwxgen/bin/Release/kwxgen.exe'
-          if (-not (Test-Path $bin)) {
-            throw "Expected kwxgen at '$bin'."
-          }
-          Write-Host "kwxgen: $bin ($((Get-Item $bin).Length) bytes)"
-
-      - name: Upload kwxgen
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: kwxgen-release
-          path: kwxFFI/kwxgen/bin/Release/kwxgen.exe
-          if-no-files-found: error
-          retention-days: 3
-
-  # ---------------------------------------------------------------------------
-  # generate: gaps (form + 161-form kit) and the nine-language + XRC matrix.
+  # generate: gaps (form + 161-form kit) and the supported matrix.
   # No GUI is involved, so this is the cheap PR gate on the emitter surface.
+  # Re-enabled by Phase 4: the gap matrix and `--gen_supported` now read only
+  # repository-owned data (`src/generate/kwx_verified.json`, `ffi_roles.cpp`),
+  # so no coverage.json and no descriptor directory is required.
   # ---------------------------------------------------------------------------
   generate:
     name: generate reports
-    needs: [build-editor, build-kwxgen, port]
-    if: ${{ always() && needs.build-editor.result == 'success' && needs.build-kwxgen.result == 'success' }}
+    needs: [build-editor, port]
+    # Run whenever the gate binary built. `port` is skipped on a PR without the
+    # `ci-port` label; its drive logs only refine the matrix, so they must never
+    # be able to skip the gap matrix itself.
+    if: ${{ always() && needs.build-editor.result == 'success' }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 120
     env:
@@ -214,12 +174,6 @@ jobs:
           name: wxui-editor-debug
           path: wxUiEditor/bin/Debug
 
-      - name: Download kwxgen
-        uses: actions/download-artifact@v7
-        with:
-          name: kwxgen-release
-          path: kwxFFI/kwxgen/bin/Release
-
       # `verified-port` is read only from this cycle's drive logs
       # (.private/logs/verify_<lang>_port.log). The port job uploads them when
       # it ran; on a PR without the `ci-port` label that artifact does not
@@ -246,21 +200,6 @@ jobs:
             Write-Host "::notice::No C++ baseline drive log in this run; c++ cells that need drive evidence stay 'unknown'."
           }
 
-      # kwx_coverage.ps1 resolves kwxgen as kwxFFI/bin/Release/kwxgen.exe first
-      # (or from PATH); gen_ffi_ui.sh resolves kwxFFI/kwxgen/bin/Release. Make
-      # both spellings resolve to the same artifact.
-      - name: Publish kwxgen where every .tts script looks
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path kwxFFI/bin/Release | Out-Null
-          Copy-Item kwxFFI/kwxgen/bin/Release/kwxgen.exe kwxFFI/bin/Release/kwxgen.exe -Force
-          (Resolve-Path kwxFFI/kwxgen/bin/Release).Path | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-
-      - name: Regenerate the six descriptors
-        working-directory: wxUiEditor
-        shell: bash
-        run: bash .tts/gen_ffi_ui.sh
-
       - name: Gap matrix - the form
         working-directory: wxUiEditor
         shell: bash
@@ -271,30 +210,9 @@ jobs:
         shell: bash
         run: bash .tts/kwx_gaps.sh -KitDirectory ../quick/tests/conformance
 
-      - name: Install the native probe runtimes (python and ruby)
-        shell: pwsh
-        run: |
-          # kwx_coverage.ps1 proves the python and ruby cells by importing the
-          # native binding and running the generated module. Without these
-          # runtimes the uploaded matrix would silently lose every verified
-          # python/ruby cell (59 each in .private/kwxCycle.md §10).
-          python -m pip install --quiet --disable-pip-version-check wxPython
-          if ($LASTEXITCODE -ne 0) { throw "wxPython install failed (exit $LASTEXITCODE)." }
-          python -c "import wx; print('wxPython', wx.version())"
-          if ($LASTEXITCODE -ne 0) { throw "wxPython is not importable after install." }
-
-          gem install wxruby3 -v 2.0.0 --no-document
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "::warning::wxRuby3 2.0.0 could not be installed; the ruby probe will record 'binding probe failed' in the uploaded coverage report instead of verified cells."
-          }
-          else {
-            ruby -e "require 'wx'; puts 'wxRuby ' + Wx::WXRUBY_VERSION"
-          }
-
-      - name: Coverage report (nine languages + XRC)
-        working-directory: wxUiEditor
-        shell: bash
-        run: bash .tts/kwx_coverage.sh
+      # The gap matrix and `--gen_supported` read only repository-owned data
+      # (`src/generate/kwx_verified.json`, `ffi_roles.cpp`). There is no coverage
+      # report and no descriptor to restore, so no native probe runtime is needed.
 
       - name: Supported matrix (--gen_supported)
         working-directory: wxUiEditor
@@ -312,17 +230,17 @@ jobs:
           $required = @(
             '.private/kwxGaps.md',
             '.private/kwxGaps.tsv',
-            '.private/kwxSupported.md',
-            '.private/kwxBacklog.md',
-            'src/generate/ffi_ui/coverage.json'
+            '.private/kwxSupported.md'
           )
           foreach ($file in $required) {
             if (-not (Test-Path $file)) { throw "Missing report: $file" }
             if ((Get-Item $file).Length -eq 0) { throw "Empty report: $file" }
           }
           $table_rows = (Select-String -Path '.private/kwxSupported.md' -Pattern '^\|').Count
-          if ($table_rows -lt 700) {
-            throw "kwxSupported.md has $table_rows table rows; expected at least 700 (657 pair rows plus generator classes)."
+          # The row universe is the compiled generator declarations + kwx_verified.json
+          # entries (39 (class, role) pairs today); guard against a truncated report.
+          if ($table_rows -lt 150) {
+            throw "kwxSupported.md has $table_rows table rows; expected at least 150 (matrix + per-state counts)."
           }
           Write-Host "Reports OK: kwxSupported.md has $table_rows table rows."
 
@@ -336,10 +254,7 @@ jobs:
             wxUiEditor/.private/kwxGaps.json
             wxUiEditor/.private/kwxGaps.tsv
             wxUiEditor/.private/kwxSupported.md
-            wxUiEditor/.private/kwxBacklog.md
             wxUiEditor/.private/kwxLedger.md
-            wxUiEditor/src/generate/ffi_ui/coverage.json
-            wxUiEditor/src/generate/ffi_ui/manifest.json
           if-no-files-found: warn
           retention-days: 7
 

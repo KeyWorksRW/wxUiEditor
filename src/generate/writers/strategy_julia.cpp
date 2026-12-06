@@ -24,6 +24,30 @@ std::string JuliaStrategy::MapClassName(std::string_view wx_class_name)
     return std::string(wx_class_name.substr(2));
 }
 
+// The Julia idiomatic layer names its mutable struct after the wx class (wxframe_gen.jl:3
+// `function wxFrame(...)`), constructs a `kwx*` pseudo class through `<class>_Create`
+// (kwxapp_gen.jl:3 `function kwxApp_Create(...)`), and takes the receiver as the first positional
+// argument (wxevthandler_gen.jl:59 `Base.bind(first, last, type_, closure)` called as
+// `bind(obj, ...)`).
+std::string JuliaStrategy::ClassTypeName(std::string_view wx_class)
+{
+    return LanguageStrategy::ClassTypeName(wx_class);
+}
+
+std::string JuliaStrategy::ConstructorName(std::string_view wx_class)
+{
+    return LanguageStrategy::ConstructorName(wx_class);
+}
+
+std::string JuliaStrategy::MethodCall(std::string_view receiver, std::string_view method)
+{
+    std::string call(method);
+    call += '(';
+    call += receiver;
+    call += ", ";
+    return call;
+}
+
 void JuliaStrategy::EmitPlatformBegin(Code& code, std::string_view platforms,
                                       std::string_view conditional)
 {

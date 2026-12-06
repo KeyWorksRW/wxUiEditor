@@ -4,14 +4,18 @@
 // Copyright: Copyright (c) 2020-2026 KeyWorks Software (Ralph Walden)
 // License:   Apache License -- see ../../LICENSE
 /////////////////////////////////////////////////////////////////////////////
-// CR: [10-03-2026]
+// CR: [12-05-2026]
 
+#include <array>  // std::to_array
+#include <cctype>
 #include <unordered_map>
+#include <unordered_set>
 
 #include <wx/artprov.h>            // wxArtProvider class
 #include <wx/menu.h>               // wxMenu and wxMenuBar classes
 #include <wx/propgrid/manager.h>   // wxPropertyGridManager
 #include <wx/propgrid/propgrid.h>  // wxPropertyGrid
+#include <wx/stockitem.h>          // wxIsStockID
 
 #include "gen_common.h"     // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"  // Common XRC generating functions
@@ -54,16 +58,632 @@ static const std::unordered_map<std::string, std::string> map_id_artid = {
 
 // clang-format on
 
+// Mirrors Node::GenerateUniqueNameFromBase() in src/nodes/node.cpp -- strip any trailing digits and
+// one trailing '_', then append 2, 3, ... until the candidate is unused.
+static std::string MakeUniqueLocalName(std::string_view base,
+                                       const std::unordered_set<std::string>& used)
+{
+    const std::string base_name(base);
+    if (!used.contains(base_name))
+    {
+        return base_name;
+    }
+
+    std::string stem(base_name);
+    while (!stem.empty() && std::isdigit(static_cast<unsigned char>(stem.back())) != 0)
+    {
+        stem.erase(stem.size() - 1, 1);
+    }
+    if (stem.empty())
+    {
+        return base_name;
+    }
+    if (stem.back() == '_')
+    {
+        stem.erase(stem.size() - 1, 1);
+    }
+    if (stem.empty())
+    {
+        return base_name;
+    }
+
+    std::string candidate(stem);
+    for (int suffix = 2; used.contains(candidate); ++suffix)
+    {
+        candidate = stem + std::to_string(suffix);
+    }
+    return candidate;
+}
+
+// Every wxMenuItem shares the default var_name ("menu_item"), and each one is emitted as a
+// block-scoped local in the same function scope, so an unqualified second declaration is a C++
+// redefinition -- and in Python/Ruby a silently rebound variable. Disambiguate by walking the form
+// in the same pre-order that GenConstruction emits nodes (a menu bar's menus, then each menu's
+// items, and likewise inside a submenu) and reserving the local name of every earlier menu item.
+static wxue::string GetLocalName(Node* node, GenLang language)
+{
+    const std::string base_name(node->get_NodeName(language));
+
+    Node* form = node->get_Form();
+    if (!form)
+    {
+        return wxue::string(base_name);
+    }
+
+    std::unordered_set<std::string> used;
+    wxue::string local_name;
+    bool found_target = false;
+
+    auto walk = [&](Node* current, auto&& walk_fn) -> void
+    {
+        if (found_target)
+        {
+            return;
+        }
+
+        if (current == node)
+        {
+            local_name = wxue::string(MakeUniqueLocalName(base_name, used));
+            found_target = true;
+            return;
+        }
+
+        if (current->is_Gen(gen_wxMenuItem) && current->is_Local())
+        {
+            const std::string child_name =
+                MakeUniqueLocalName(current->get_NodeName(language), used);
+            used.insert(child_name);
+        }
+
+        for (const auto& child: current->get_ChildNodePtrs())
+        {
+            walk_fn(child.get(), walk_fn);
+        }
+    };
+
+    walk(form, walk);
+
+    if (!found_target)
+    {
+        return wxue::string(base_name);
+    }
+    return local_name;
+}
+
+Code& MenuItemGenerator::ItemName(Code& code, Node* node)
+{
+    if (!node)
+    {
+        node = code.node();
+    }
+
+    if (!node->is_Local())
+    {
+        return code.NodeName(node);
+    }
+    return code.Str(GetLocalName(node, code.get_language()));
+}
+
 bool MenuItemGenerator::ConstructionCode(Code& code)
 {
     const Node* node =
         code.node();  // This is just for code readability -- could just use code.node() everywhere
+
+    if (code.is_fortran())
+    {
+        // kwxFortran has no wxMenuItem wrapper object in the generated form. A stock id with an
+        // empty label uses `call wx_menu_append_by_id(menu, wxID_EXIT())` (wx_menu.f90:242);
+        // anything else uses
+        // `call wx_menu_append(menu, id, "label", "help", .false.)` (wx_menu.f90:227). Both
+        // attach on the call, so nothing is emitted in SettingsCode() for that attach.
+        const bool is_stock_id = wxIsStockID(static_cast<wxWindowID>(node->as_id(prop_id)));
+        const bool has_label = !node->as_string(prop_label).empty();
+        if (!has_label && is_stock_id)
+        {
+            code.Str("call wx_menu_append_by_id(").ParentName().Comma();
+            if (node->as_string(prop_stock_id) != "none")
+            {
+                std::string stock_name(node->as_string(prop_stock_id));
+                if (stock_name.starts_with("wx"))
+                {
+                    stock_name.erase(0, 2);
+                }
+                code.Str(code.FfiConstant(stock_name));
+            }
+            else if (node->HasValue(prop_id))
+            {
+                std::string id_name(node->as_string(prop_id));
+                if (id_name.starts_with("wx"))
+                {
+                    id_name.erase(0, 2);
+                }
+                code.Str(code.FfiConstant(id_name));
+            }
+            else
+            {
+                code.Str(code.FfiConstant("ID_ANY"));
+            }
+            code.EndFunction();
+            return true;
+        }
+
+        code.Str("call wx_menu_append(").ParentName().Comma();
+        if (node->HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY")
+        {
+            std::string id_name(node->as_string(prop_id));
+            if (id_name.starts_with("wx"))
+            {
+                id_name.erase(0, 2);
+            }
+            code.Str(code.FfiConstant(id_name));
+        }
+        else
+        {
+            code.Str(code.FfiConstant("ID_ANY"));
+        }
+        code.Comma();
+        if (has_label)
+        {
+            if (node->HasValue(prop_shortcut))
+            {
+                code.QuotedString(wxue::string() << node->as_string(prop_label) << '\t'
+                                                 << node->as_string(prop_shortcut));
+            }
+            else
+            {
+                code.QuotedString(prop_label);
+            }
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Comma();
+        if (node->HasValue(prop_help))
+        {
+            code.QuotedString(prop_help);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Comma();
+        if (node->as_string(prop_kind) == "wxITEM_CHECK" ||
+            node->as_string(prop_kind) == "wxITEM_RADIO")
+        {
+            code.Str(".true.");
+        }
+        else
+        {
+            code.Str(".false.");
+        }
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_julia())
+    {
+        // kwxJulia has no wxMenuItem wrapper object in the generated form. A stock id with an empty
+        // label uses append_by_id!(menu, id) (wxmenu_gen.jl:141); anything else uses
+        // append!(menu, id, "label", "", false) (wxmenu_gen.jl:126). Both attach on the call, so
+        // nothing is emitted in SettingsCode() for that attach.
+        const bool is_stock_id = wxIsStockID(static_cast<wxWindowID>(node->as_id(prop_id)));
+        const bool has_label = !node->as_string(prop_label).empty();
+        if (!has_label && is_stock_id)
+        {
+            // append_by_id!(menu, KwxFFI.ID_EXIT())
+            std::string stock_name;
+            if (node->as_string(prop_stock_id) != "none")
+            {
+                stock_name = node->as_string(prop_stock_id);
+            }
+            else if (node->HasValue(prop_id))
+            {
+                stock_name = node->as_string(prop_id);
+            }
+            else
+            {
+                stock_name = "wxID_ANY";
+            }
+            if (stock_name.starts_with("wx"))
+            {
+                stock_name.erase(0, 2);
+            }
+            code.Str("append_by_id!(")
+                .ParentName()
+                .Comma()
+                .Str(code.FfiConstant(stock_name))
+                .EndFunction();
+            return true;
+        }
+
+        // append!(menu, KwxFFI.ID_ANY(), "label", "", false)
+        code.Str("append!(").ParentName().Comma();
+        if (node->HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY")
+        {
+            std::string id_name(node->as_string(prop_id));
+            if (id_name.starts_with("wx"))
+            {
+                id_name.erase(0, 2);
+            }
+            code.Str(code.FfiConstant(id_name));
+        }
+        else
+        {
+            code.Str(code.FfiConstant("ID_ANY"));
+        }
+        code.Comma();
+        if (has_label)
+        {
+            if (node->HasValue(prop_shortcut))
+            {
+                code.QuotedString(wxue::string() << node->as_string(prop_label) << '\t'
+                                                 << node->as_string(prop_shortcut));
+            }
+            else
+            {
+                code.QuotedString(prop_label);
+            }
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Comma();
+        if (node->HasValue(prop_help))
+        {
+            code.QuotedString(prop_help);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Comma();
+        if (node->as_string(prop_kind) == "wxITEM_CHECK" ||
+            node->as_string(prop_kind) == "wxITEM_RADIO")
+        {
+            code.Str("true");
+        }
+        else
+        {
+            code.Str("false");
+        }
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_go())
+    {
+        // kwxGO has no wxMenuItem wrapper object in the generated form. A stock id with an empty
+        // label uses menu.AppendById(wx.ID_EXIT); anything else uses
+        // menu.Append(wx.ID_ANY, "label", "", false). Both attach on the call, so nothing is
+        // emitted in SettingsCode() for that attach.
+        const bool is_stock_id = wxIsStockID(static_cast<wxWindowID>(node->as_id(prop_id)));
+        const bool has_label = !node->as_string(prop_label).empty();
+        code.ParentName();
+        if (!has_label && is_stock_id)
+        {
+            code.Function("AppendById(");
+            if (node->as_string(prop_stock_id) != "none")
+            {
+                code.Add(prop_stock_id);
+            }
+            else if (node->HasValue(prop_id))
+            {
+                code.Add(prop_id);
+            }
+            else
+            {
+                code.Add("wxID_ANY");
+            }
+            code.EndFunction();
+            return true;
+        }
+
+        code.Function("Append(");
+        if (node->HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY")
+        {
+            code.Add(prop_id);
+        }
+        else
+        {
+            code.Add("wxID_ANY");
+        }
+        code.Comma();
+        if (has_label)
+        {
+            if (node->HasValue(prop_shortcut))
+            {
+                code.QuotedString(wxue::string() << node->as_string(prop_label) << '\t'
+                                                 << node->as_string(prop_shortcut));
+            }
+            else
+            {
+                code.QuotedString(prop_label);
+            }
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Comma();
+        if (node->HasValue(prop_help))
+        {
+            code.QuotedString(prop_help);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Comma();
+        if (node->as_string(prop_kind) == "wxITEM_CHECK" ||
+            node->as_string(prop_kind) == "wxITEM_RADIO")
+        {
+            code.Str("true");
+        }
+        else
+        {
+            code.Str("false");
+        }
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_luajit())
+    {
+        // kwxLuaJIT has no wxMenuItem wrapper object in the generated form. A stock id with an
+        // empty label uses menu:AppendById(wx.ID_EXIT) (wxmenu_gen.lua:123); anything else uses
+        // menu:Append(id, "label", "", false) (wxmenu_gen.lua:115). Both attach on the call, so
+        // nothing is emitted in SettingsCode() for that attach.
+        const bool is_stock_id = wxIsStockID(static_cast<wxWindowID>(node->as_id(prop_id)));
+        const bool has_label = !node->as_string(prop_label).empty();
+        if (!has_label && is_stock_id)
+        {
+            std::string stock_name;
+            if (node->as_string(prop_stock_id) != "none")
+            {
+                stock_name = node->as_string(prop_stock_id);
+            }
+            else if (node->HasValue(prop_id))
+            {
+                stock_name = node->as_string(prop_id);
+            }
+            else
+            {
+                stock_name = "wxID_ANY";
+            }
+            if (stock_name.starts_with("wx") && stock_name.size() > 2)
+            {
+                stock_name.erase(0, 2);
+            }
+            code.ParentName()
+                .Function("AppendById(")
+                .Str(code.FfiConstant(stock_name))
+                .EndFunction();
+            return true;
+        }
+
+        code.ParentName().Function("Append(");
+        if (node->HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY")
+        {
+            std::string id_name(node->as_string(prop_id));
+            if (id_name.starts_with("wx") && id_name.size() > 2)
+            {
+                id_name.erase(0, 2);
+            }
+            code.Str(code.FfiConstant(id_name));
+        }
+        else
+        {
+            code.Str(code.FfiConstant("ID_ANY"));
+        }
+        code.Comma();
+        if (has_label)
+        {
+            if (node->HasValue(prop_shortcut))
+            {
+                code.QuotedString(wxue::string() << node->as_string(prop_label) << '\t'
+                                                 << node->as_string(prop_shortcut));
+            }
+            else
+            {
+                code.QuotedString(prop_label);
+            }
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Comma();
+        if (node->HasValue(prop_help))
+        {
+            code.QuotedString(prop_help);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Comma();
+        if (node->as_string(prop_kind) == "wxITEM_CHECK" ||
+            node->as_string(prop_kind) == "wxITEM_RADIO")
+        {
+            code.Str("true");
+        }
+        else
+        {
+            code.Str("false");
+        }
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_rust())
+    {
+        // kwxRust has no wxMenuItem wrapper in the generated form. A stock id with an empty label
+        // uses menu.append_by_id(constants::ID_EXIT()) (menu.rs:160); anything else uses
+        // menu.append(ID_ANY(), "label", "", false) (menu.rs:154). Both attach on the call, so
+        // nothing is emitted in SettingsCode() for that attach.
+        const bool is_stock_id = wxIsStockID(static_cast<wxWindowID>(node->as_id(prop_id)));
+        const bool has_label = !node->as_string(prop_label).empty();
+        code.ParentName();
+        if (!has_label && is_stock_id)
+        {
+            code.Function("AppendById(");
+            std::string stock_name;
+            if (node->as_string(prop_stock_id) != "none")
+            {
+                stock_name = node->as_string(prop_stock_id);
+            }
+            else if (node->HasValue(prop_id))
+            {
+                stock_name = node->as_string(prop_id);
+            }
+            else
+            {
+                stock_name = "wxID_ANY";
+            }
+            if (stock_name.starts_with("wx"))
+            {
+                stock_name.erase(0, 2);
+            }
+            code.Str(code.FfiConstant(stock_name)).Str(")").Str(code.get_traits().stmt_end);
+            return true;
+        }
+
+        code.Function("Append(");
+        if (node->HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY")
+        {
+            std::string id_name(node->as_string(prop_id));
+            if (id_name.starts_with("wx"))
+            {
+                id_name.erase(0, 2);
+            }
+            code.Str(code.FfiConstant(id_name));
+        }
+        else
+        {
+            code.Str(code.FfiConstant("ID_ANY"));
+        }
+        code.Comma();
+        if (has_label)
+        {
+            if (node->HasValue(prop_shortcut))
+            {
+                code.QuotedString(wxue::string() << node->as_string(prop_label) << '\t'
+                                                 << node->as_string(prop_shortcut));
+            }
+            else
+            {
+                code.QuotedString(prop_label);
+            }
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Comma();
+        if (node->HasValue(prop_help))
+        {
+            code.QuotedString(prop_help);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Comma();
+        if (node->as_string(prop_kind) == "wxITEM_CHECK" ||
+            node->as_string(prop_kind) == "wxITEM_RADIO")
+        {
+            code.Str("true");
+        }
+        else
+        {
+            code.Str("false");
+        }
+        code.Str(")").Str(code.get_traits().stmt_end);
+        return true;
+    }
+
+    if (code.is_typescript())
+    {
+        // kwxTypeScript has no wxMenuItem wrapper in the generated form. A stock id with an empty
+        // label uses menu.AppendById(ID_EXIT); anything else uses
+        // menu.Append(ID_ANY, createWxString("label").ptr, createWxString("").ptr, false).
+        // Both attach on the call, so nothing is emitted in SettingsCode() for that attach.
+        const bool is_stock_id = wxIsStockID(static_cast<wxWindowID>(node->as_id(prop_id)));
+        const bool has_label = !node->as_string(prop_label).empty();
+        code.ParentName();
+        if (!has_label && is_stock_id)
+        {
+            // menu.AppendById(ID_EXIT)
+            code.Function("AppendById(");
+            if (node->as_string(prop_stock_id) != "none")
+            {
+                code.Add(prop_stock_id);
+            }
+            else if (node->HasValue(prop_id))
+            {
+                code.Add(prop_id);
+            }
+            else
+            {
+                code.Add("wxID_ANY");
+            }
+            code.EndFunction();
+            return true;
+        }
+
+        // menu.Append(ID_ANY, createWxString("label").ptr, createWxString("").ptr, false)
+        code.Function("Append(");
+        if (node->HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY")
+        {
+            code.Add(prop_id);
+        }
+        else
+        {
+            code.Add("wxID_ANY");
+        }
+        code.Str(", createWxString(");
+        if (has_label)
+        {
+            if (node->HasValue(prop_shortcut))
+            {
+                code.QuotedString(wxue::string() << node->as_string(prop_label) << '\t'
+                                                 << node->as_string(prop_shortcut));
+            }
+            else
+            {
+                code.QuotedString(prop_label);
+            }
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Str(").ptr, createWxString(");
+        if (node->HasValue(prop_help))
+        {
+            code.QuotedString(prop_help);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Str(").ptr, ")
+            .Str(node->as_string(prop_kind) == "wxITEM_CHECK" ||
+                         node->as_string(prop_kind) == "wxITEM_RADIO" ?
+                     "true" :
+                     "false")
+            .EndFunction();
+        return true;
+    }
+
     code.AddAuto();
 
     // MenuItem nodes always have a parent (menu, menu bar, or popup menu).
     if (node->get_Parent()->is_Gen(gen_PopupMenu))
     {
-        code.NodeName();
+        ItemName(code);
         code.AddIfCpp(" = Append(");
         code.AddIfPython(" = self.Append(");
         // wxRuby has no Append(); the equivalent is the snake_case append().
@@ -72,7 +692,7 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
     }
     else
     {
-        code.NodeName().CreateClass().ParentName().Comma();
+        ItemName(code).CreateClass().ParentName().Comma();
         if (node->as_string(prop_stock_id) != "none")
         {
             // Code::Add(prop_stock_id) translates the wxID_* constant to each target language.
@@ -132,7 +752,7 @@ bool MenuItemGenerator::SettingsCode(Code& code)
                 {
                     code.Eol(eol_if_needed)
                         << "if (entry.FromString(" << GenerateQuotedString(accel) << "))";
-                    code.Eol().Tab().NodeName().Function("AddExtraAccel(entry").EndFunction();
+                    ItemName(code.Eol().Tab()).Function("AddExtraAccel(entry").EndFunction();
                 }
             }
             code.CloseBrace();
@@ -146,7 +766,7 @@ bool MenuItemGenerator::SettingsCode(Code& code)
                 if (!accel.empty())
                 {
                     code.Str("if entry.FromString(").QuotedString(accel).Str(") :").Eol();
-                    code.Tab().NodeName().Str(".AddExtraAccel(entry)").Eol();
+                    ItemName(code.Tab()).Str(".AddExtraAccel(entry)").Eol();
                 }
             }
         }
@@ -179,7 +799,7 @@ bool MenuItemGenerator::SettingsCode(Code& code)
             {
                 // We get here if there is an Image List that contains the function to retrieve this
                 // bundle.
-                code.NodeName().Function("SetBitmap(");
+                ItemName(code).Function("SetBitmap(");
                 code << function_name;
                 code.EndFunction();
             }
@@ -191,7 +811,7 @@ bool MenuItemGenerator::SettingsCode(Code& code)
 
                 if (!is_vector_code)
                 {
-                    code.NodeName().Function("SetBitmap(");
+                    ItemName(code).Function("SetBitmap(");
                     code += bundle_code;
                     code.EndFunction();
                     code.Eol();
@@ -199,7 +819,7 @@ bool MenuItemGenerator::SettingsCode(Code& code)
                 else  // bundle_code contains a vector
                 {
                     code += bundle_code;
-                    code.Tab().NodeName().Function("SetBitmap(");
+                    ItemName(code.Tab()).Function("SetBitmap(");
                     code += "wxBitmapBundle::FromBitmaps(bitmaps)";
                     code.EndFunction().CloseBrace();
                 }
@@ -208,7 +828,7 @@ bool MenuItemGenerator::SettingsCode(Code& code)
         else if (code.is_python())
         {
             const bool is_list_created = PythonBitmapList(code, prop_bitmap);
-            code.NodeName().Function("SetBitmap(");
+            ItemName(code).Function("SetBitmap(");
             if (is_list_created)
             {
                 code += "wx.BitmapBundle.FromBitmaps(bitmaps)";
@@ -221,7 +841,7 @@ bool MenuItemGenerator::SettingsCode(Code& code)
         }
         else if (code.is_ruby())
         {
-            code.NodeName().Function("SetBitmap(");
+            ItemName(code).Function("SetBitmap(");
             code.Bundle(prop_bitmap).EndFunction();
         }
         else
@@ -247,7 +867,7 @@ bool MenuItemGenerator::SettingsCode(Code& code)
             {
                 // We get here if there is an Image List that contains the function to retrieve this
                 // bundle.
-                code.NodeName().Function("SetBitmap(");
+                ItemName(code).Function("SetBitmap(");
                 code << function_name << ", false";
                 code.EndFunction();
             }
@@ -259,7 +879,7 @@ bool MenuItemGenerator::SettingsCode(Code& code)
 
                 if (!is_vector_code)
                 {
-                    code.NodeName().Function("SetBitmap(");
+                    ItemName(code).Function("SetBitmap(");
                     code += bundle_code;
                     code.UpdateBreakAt();
                     code.Comma() += "false";
@@ -269,7 +889,7 @@ bool MenuItemGenerator::SettingsCode(Code& code)
                 else  // bundle_code contains a vector
                 {
                     code += bundle_code;
-                    code.Tab().NodeName().Function("SetBitmap(");
+                    ItemName(code.Tab()).Function("SetBitmap(");
                     code += "wxBitmapBundle::FromBitmaps(bitmaps)";
                     code.UpdateBreakAt();
                     code.Comma() += "false";
@@ -282,7 +902,7 @@ bool MenuItemGenerator::SettingsCode(Code& code)
         {
             code.Eol(eol_if_needed);
             const bool is_list_created = PythonBitmapList(code, prop_unchecked_bitmap);
-            code.NodeName().Function("SetBitmap(");
+            ItemName(code).Function("SetBitmap(");
             if (is_list_created)
             {
                 code += "wx.BitmapBundle.FromBitmaps(bitmaps)";
@@ -295,7 +915,7 @@ bool MenuItemGenerator::SettingsCode(Code& code)
         }
         else if (code.is_ruby())
         {
-            code.Eol(eol_if_needed).NodeName().Function("SetBitmap(");
+            ItemName(code.Eol(eol_if_needed)).Function("SetBitmap(");
             code.Bundle(prop_unchecked_bitmap).Comma().False().EndFunction();
         }
     }
@@ -303,17 +923,42 @@ bool MenuItemGenerator::SettingsCode(Code& code)
     // MenuItem nodes always have a parent (menu, menu bar, or popup menu).
     if (!node->get_Parent()->is_Gen(gen_PopupMenu))
     {
-        code.Eol(eol_if_empty).ParentName().Function("Append(").NodeName().EndFunction();
+        // Go, TypeScript, Rust, Julia, Fortran and LuaJIT attach the item in ConstructionCode()
+        // itself (AppendById / append_by_id! / append! / wx_menu_append_by_id / AppendById) or
+        // produce no wxMenuItem wrapper at all, so there is no separate Append here.
+        if (!code.is_go() && !code.is_typescript() && !code.is_rust() && !code.is_julia() &&
+            !code.is_fortran() && !code.is_luajit())
+        {
+            code.Eol(eol_if_empty).ParentName().Function("Append(");
+            ItemName(code).EndFunction();
+        }
     }
 
     if ((node->as_string(prop_kind) == "wxITEM_CHECK" ||
          node->as_string(prop_kind) == "wxITEM_RADIO") &&
         code.IsTrue(prop_checked))
     {
-        code.Eol(eol_if_empty).NodeName().Function("Check(").EndFunction();
+        ItemName(code.Eol(eol_if_empty)).Function("Check(").EndFunction();
     }
 
     return true;
+}
+
+// ConstructionCode() reads the stock id, id, label, shortcut, help and kind (a stock id
+// short-circuits the rest); SettingsCode() emits the checked state. The bitmap and
+// extra-accelerator branches are C++/Python/Ruby only, so those properties are deliberately absent.
+auto MenuItemGenerator::GetFfiHandledProps() const -> std::span<const GenEnum::PropName>
+{
+    static constexpr auto handled = std::to_array<GenEnum::PropName>({
+        prop_stock_id,
+        prop_id,
+        prop_label,
+        prop_shortcut,
+        prop_help,
+        prop_kind,
+        prop_checked,
+    });
+    return handled;
 }
 
 bool MenuItemGenerator::GetIncludes(Node* node, std::set<std::string>& set_src,

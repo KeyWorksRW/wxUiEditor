@@ -9,6 +9,7 @@
 
 #include "gen_button.h"
 
+#include "ffi_names.h"      // GetGoParentRef
 #include "gen_common.h"     // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"  // Common XRC generating functions
 #include "node.h"           // Node class
@@ -179,6 +180,144 @@ bool ButtonGenerator::OnPropertyChange(wxObject* widget, Node* node, NodePropert
 
 bool ButtonGenerator::ConstructionCode(Code& code)
 {
+    if (code.is_fortran())
+    {
+        // apply_button = wx_button_create(form_window, wxID_ANY(), "Apply", -1, -1, -1, -1, 0)
+        // (wx_button.f90:21).
+        code.NodeName().Str(" = wx_button_create(").Str(GetFortranParentRef(code.node()));
+        code.Comma().Str(GetFortranIdExpression(code.node()));
+        code.Comma();
+        if (code.HasValue(prop_label) && !code.IsTrue(prop_markup))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        GenFortranWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_julia())
+    {
+        // apply_button = wxButton(frame, KwxFFI.ID_ANY(), "Apply", -1, -1, -1, -1, 0)
+        // The kwxJulia factory takes the parent wrapper, the id, the label and the four
+        // position/size integers, then the style (wxbutton_gen.jl:3).
+        code.AddAuto().NodeName().Str(" = wxButton(").Str(GetJuliaParentRef(code.node())).Comma();
+        code.Str(GetJuliaIdExpression(code.node())).Comma();
+        if (code.HasValue(prop_label) && !code.IsTrue(prop_markup))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        GenJuliaWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_luajit())
+    {
+        // local applyButton = wx_classes.wxButton.Create(frame, wx.ID_ANY, "Apply", -1, -1, -1,
+        //     -1, 0) -- the kwxLuaJIT factory takes the parent wrapper, the id, the label and the
+        // four position/size integers, then the style (wxbutton_gen.lua:22).
+        code.AddAuto()
+            .NodeName()
+            .Str(" = wx_classes.wxButton.Create(")
+            .Str(GetLuaJITParentRef(code.node()))
+            .Comma();
+        code.Str(GetLuaJITIdExpression(code.node())).Comma();
+        if (code.HasValue(prop_label) && !code.IsTrue(prop_markup))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        GenLuaJITWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_go())
+    {
+        // applyButton := wx.NewButton(state.frame.Ptr(), wx.ID_ANY, "Apply", -1, -1, -1, -1, 0)
+        code.NodeName()
+            .Str(" := ")
+            .Str(GetGoFactoryName("wxButton"))
+            .Str("(")
+            .Str(GetGoParentRef(code.node()));
+        GenGoWindowIdArg(code);
+        code.Comma();
+        if (code.HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        GenGoWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_rust())
+    {
+        // let apply_button = Button::new(&frame, "Apply");
+        code.Str("let ").NodeName();
+        code.Str(" = ").Str(GetRustFactoryName("wxButton")).Str("::new(");
+        code.Str(GetRustParentRef(code.node())).Comma();
+        if (code.HasValue(prop_label) && !code.IsTrue(prop_markup))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_typescript())
+    {
+        // const applyButton = createWxButton(frame.ptr, ID_ANY, createWxString("Apply").ptr,
+        //     -1, -1, -1, -1, 0)!
+        code.Str("const ").NodeName();
+        code.Str(" = ")
+            .Str(GetTypeScriptFactoryName("wxButton"))
+            .Str("(")
+            .Str(GetTypeScriptParentRef(code.node()))
+            .Str(", ");
+        if (code.HasValue(prop_id))
+        {
+            code.Add(prop_id);
+        }
+        else
+        {
+            code.Add("wxID_ANY");
+        }
+        code.Str(", createWxString(");
+        if (code.HasValue(prop_label) && !code.IsTrue(prop_markup))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Str(").ptr");
+        GenTypeScriptWindowPosSizeStyleArgs(code, "0");
+        code.Str(")!").Str(code.get_traits().stmt_end);
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass();
     code.ValidParentName().Comma().as_string(prop_id).Comma();
 

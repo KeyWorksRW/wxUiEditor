@@ -20,6 +20,24 @@ std::string TypeScriptStrategy::MapClassName(std::string_view wx_class_name)
     return std::string(wx_class_name);
 }
 
+// The TypeScript wrapper keeps the wx prefix on its class (wxFrame_gen.ts:17 `export class
+// wxFrame`), constructs through a module-level `createWx<Class>` factory (wxFrame_gen.ts:229
+// `createWxFrame`), and calls PascalCase instance methods (wxFrame_gen.ts:67 `SetTitle`).
+std::string TypeScriptStrategy::ClassTypeName(std::string_view wx_class)
+{
+    return LanguageStrategy::ClassTypeName(wx_class);
+}
+
+std::string TypeScriptStrategy::ConstructorName(std::string_view wx_class)
+{
+    return LanguageStrategy::ConstructorName(wx_class);
+}
+
+std::string TypeScriptStrategy::MethodCall(std::string_view receiver, std::string_view method)
+{
+    return LanguageStrategy::MethodCall(receiver, method);
+}
+
 void TypeScriptStrategy::EmitPlatformBegin(Code& code, std::string_view platforms,
                                            std::string_view conditional)
 {

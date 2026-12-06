@@ -20,6 +20,7 @@ public:
     bool AfterChildrenCode(Code&) override;
     bool HeaderCode(Code&) override;
     bool BaseClassNameCode(Code&) override;
+    auto GetFfiHandledProps() const -> std::span<const GenEnum::PropName> override;
 
     bool GetIncludes(Node* node, std::set<std::string>& set_src, std::set<std::string>& set_hdr,
                      GenLang /* language */) override;

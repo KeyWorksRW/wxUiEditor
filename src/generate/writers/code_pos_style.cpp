@@ -8,7 +8,8 @@
 
 #include "code.h"
 
-#include "mainframe.h"  // MainFrame class
+#include "gen_common.h"  // GenGoWindowIdArg, GenGoWindowPosSizeStyleArgs
+#include "mainframe.h"   // MainFrame class
 
 #include "wxue_namespace/wxue_view_vector.h"  // wxue::ViewVector
 
@@ -93,6 +94,16 @@ Code& Code::Pos(GenEnum::PropName prop_name, int enable_dpi_scaling)
 Code& Code::PosSizeFlags(ScalingType enable_dpi_scaling, bool uses_def_validator,
                          wxue::string_view def_style)
 {
+    if (is_go())
+    {
+        // kwxFFI window factories take left/top/width/height/style as plain integers, so the
+        // generic Pos()/WxSize()/Style() chain (which spells wx.Point/wxSize objects) does not
+        // apply. The fixture's ConstructionCode() has already emitted the parent and the id.
+        GenGoWindowPosSizeStyleArgs(*this, def_style.empty() ? "0" : def_style);
+        EndFunction();
+        return *this;
+    }
+
     const bool pos_scaling = is_ScalingEnabled(prop_pos, enable_dpi_scaling);
     const bool size_scaling = is_ScalingEnabled(prop_size, enable_dpi_scaling);
 

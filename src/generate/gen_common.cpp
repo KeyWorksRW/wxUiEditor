@@ -12,6 +12,7 @@
 
 #include "gen_common.h"
 
+#include "ffi_names.h"        // NodeVarName, MakeIdentifier, GetRustFormVar
 #include "file_codewriter.h"  // FileCodeWriter -- Class to write code to disk
 #include "gen_results.h"      // Code generation file writing functions
 #include "image_gen.h"        // Functions for generating embedded images
@@ -186,6 +187,1012 @@ wxue::string get_ParentName(Node* node, GenLang language)
 
     ASSERT_MSG(parent, wxue::string() << node->get_NodeName() << " has no parent!");
     return { "internal error" };
+}
+
+std::string GetGoFactoryName(std::string_view wx_class)
+{
+    std::string class_name(wx_class);
+    if (class_name.starts_with("wx"))
+    {
+        return "wx.New" + class_name.substr(2);
+    }
+    return class_name;
+}
+
+void GenGoWindowIdArg(Code& code)
+{
+    // id: Add() translates wxID_ANY to wx.ID_ANY for Go.
+    code.Comma();
+    if (code.HasValue(prop_id))
+    {
+        code.Add(prop_id);
+    }
+    else
+    {
+        code.Add("wxID_ANY");
+    }
+}
+
+void GenGoWindowPosSizeStyleArgs(Code& code, std::string_view default_style)
+{
+    const Node* node = code.node();
+
+    // Position: -1, -1 signals the default position to the wrapper factory.
+    code.Comma();
+    const wxPoint position = node->as_wxPoint(prop_pos);
+    if (position == wxDefaultPosition)
+    {
+        code.Str("-1").Comma().Str("-1");
+    }
+    else
+    {
+        code.itoa(position.x).Comma().itoa(position.y);
+    }
+
+    // Size: a child control with no explicit size falls back to the node's minimum_size so it is
+    // not constructed at zero size; a form (or a node with neither) is given -1, -1.
+    code.Comma();
+    wxSize size = node->as_wxSize(prop_size);
+    if (size == wxDefaultSize && !node->is_Form())
+    {
+        size = node->as_wxSize(prop_minimum_size);
+    }
+    if (size == wxDefaultSize)
+    {
+        code.Str("-1").Comma().Str("-1");
+    }
+    else
+    {
+        code.itoa(size.x).Comma().itoa(size.y);
+    }
+
+    // Style: only prop_style is passed -- a window_style is not expressed by the kwxGO factory.
+    code.Comma();
+    if (code.HasValue(prop_style))
+    {
+        code.Add(prop_style);
+    }
+    else
+    {
+        code.AddConstant(default_style);
+    }
+}
+
+void GenGoSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_sizer)
+{
+    // Every generated Go local uses the node's own name (get_NodeName), which is what the
+    // fixture ConstructionCode() emits as `NAME := wx.NewXxx(...)` and what the whole form
+    // references afterwards.
+    const std::string sizer_name(sizer->get_NodeName(GenLang::go));
+    const std::string item_name(item->get_NodeName(GenLang::go));
+    const std::string flags_name = item_name + "Flags";
+
+    // flags := wx.NewSizerFlags(proportion)
+    const std::string proportion = std::to_string(item->as_int(prop_proportion));
+    Code flags(item, GenLang::go);
+    flags.Str(flags_name).Str(" := wx.NewSizerFlags(").Str(proportion).Str(")");
+    source->writeLine(flags);
+
+    // The flag chain terminals are separate statements: flags.Expand(), flags.Border(wx.ALL).
+    const std::string flags_str = item->as_string(prop_flags);
+    if (flags_str.contains("wxEXPAND"))
+    {
+        source->writeLine(std::string(flags_name) + ".Expand()");
+    }
+    if (flags_str.contains("wxALIGN_CENTER_HORIZONTAL") &&
+        flags_str.contains("wxALIGN_CENTER_VERTICAL"))
+    {
+        source->writeLine(std::string(flags_name) + ".Center()");
+    }
+    else if (flags_str.contains("wxALIGN_CENTER"))
+    {
+        source->writeLine(std::string(flags_name) + ".Center()");
+    }
+    if (flags_str.contains("wxALIGN_LEFT"))
+    {
+        source->writeLine(std::string(flags_name) + ".Left()");
+    }
+    else if (flags_str.contains("wxALIGN_RIGHT"))
+    {
+        source->writeLine(std::string(flags_name) + ".Right()");
+    }
+    if (flags_str.contains("wxALIGN_TOP"))
+    {
+        source->writeLine(std::string(flags_name) + ".Top()");
+    }
+    else if (flags_str.contains("wxALIGN_BOTTOM"))
+    {
+        source->writeLine(std::string(flags_name) + ".Bottom()");
+    }
+    if (flags_str.contains("wxSHAPED"))
+    {
+        source->writeLine(std::string(flags_name) + ".Shaped()");
+    }
+    if (flags_str.contains("wxFIXED_MINSIZE"))
+    {
+        source->writeLine(std::string(flags_name) + ".FixedMinSize()");
+    }
+    if (flags_str.contains("wxRESERVE_SPACE_EVEN_IF_HIDDEN"))
+    {
+        source->writeLine(std::string(flags_name) + ".ReserveSpaceEvenIfHidden()");
+    }
+
+    const std::string borders = item->as_string(prop_borders);
+    if (!borders.empty())
+    {
+        std::string sides;
+        if (borders.contains("wxALL"))
+        {
+            sides = "wx.ALL";
+        }
+        else
+        {
+            for (const std::string_view side: { "wxLEFT", "wxRIGHT", "wxTOP", "wxBOTTOM" })
+            {
+                if (borders.contains(side))
+                {
+                    if (!sides.empty())
+                    {
+                        sides += "|";
+                    }
+                    sides += std::string("wx.") + std::string(side.substr(2));
+                }
+            }
+        }
+        if (!sides.empty())
+        {
+            const int border_size = item->as_int(prop_border_size);
+            std::string call;
+            if (border_size == 5 || border_size <= 0)
+            {
+                call = std::string(flags_name) + ".Border(" + sides + ")";
+            }
+            else if (border_size == 10)
+            {
+                call = std::string(flags_name) + ".DoubleBorder(" + sides + ")";
+            }
+            else if (border_size == 15)
+            {
+                call = std::string(flags_name) + ".TripleBorder(" + sides + ")";
+            }
+            else
+            {
+                call = std::string(flags_name) + ".BorderSize(" + sides + ", " +
+                       std::to_string(border_size) + ")";
+            }
+            source->writeLine(call);
+        }
+    }
+
+    Code add_code(item, GenLang::go);
+    // A wxStdDialogButtonSizer factory (Dialog.CreateStdDialogButtonSizer) returns the raw
+    // handle, so it is passed as-is; every other item is a wrapper and needs .Ptr(). A std-button
+    // sizer is appended with AddSizerFlags even though it is not is_Sizer().
+    const bool raw_handle = item->is_Gen(gen_wxStdDialogButtonSizer);
+    const bool as_sizer = item_is_sizer || raw_handle;
+    add_code.Str(sizer_name).Str(as_sizer ? ".AddSizerFlags(" : ".AddWindowFlags(").Str(item_name);
+    if (!raw_handle)
+    {
+        add_code.Str(".Ptr()");
+    }
+    add_code.Str(", ").Str(flags_name).Str(".Ptr())");
+    source->writeLine(add_code);
+}
+
+std::string GetTypeScriptFactoryName(std::string_view wx_class)
+{
+    std::string class_name(wx_class);
+    if (class_name.starts_with("wx"))
+    {
+        return "createWx" + class_name.substr(2);
+    }
+    return class_name;
+}
+
+void GenTypeScriptWindowPosSizeStyleArgs(Code& code, std::string_view default_style,
+                                         bool bigint_style)
+{
+    Node* node = code.node();
+
+    // Position: -1, -1 signals the default position to the wrapper factory.
+    code.Comma();
+    const wxPoint position = node->as_wxPoint(prop_pos);
+    if (position == wxDefaultPosition)
+    {
+        code.Str("-1").Comma().Str("-1");
+    }
+    else
+    {
+        code.itoa(position.x).Comma().itoa(position.y);
+    }
+
+    // Size: a child control with no explicit size falls back to the node's minimum_size so it is
+    // not constructed at zero size; a form (or a node with neither) is given -1, -1.
+    code.Comma();
+    wxSize size = node->as_wxSize(prop_size);
+    if (size == wxDefaultSize && !node->is_Form())
+    {
+        size = node->as_wxSize(prop_minimum_size);
+    }
+    if (size == wxDefaultSize)
+    {
+        code.Str("-1").Comma().Str("-1");
+    }
+    else
+    {
+        code.itoa(size.x).Comma().itoa(size.y);
+    }
+
+    // Style: only prop_style is passed -- a window_style is not expressed by the wrapper factories.
+    code.Comma();
+    Code style_code(node, GenLang::typescript);
+    if (code.HasValue(prop_style))
+    {
+        style_code.Add(prop_style);
+    }
+    else
+    {
+        style_code.Add(default_style);
+    }
+    if (bigint_style)
+    {
+        code.Str("BigInt(").Str(style_code.GetCode()).Str(")");
+    }
+    else
+    {
+        code.Str(style_code.GetCode());
+    }
+}
+
+// Builds the plain numeric flag expression a kwxTypeScript sizer call takes: the alignment, the
+// expand/shaped bits and the border sides, translated to bare constants (wxALL -> ALL). The sizer
+// call takes the border size as a separate argument, so a border side must also appear in the
+// mask. Returns an empty string when the item sets no flag at all.
+static std::string BuildTypeScriptSizerFlags(Node* item, bool& has_border)
+{
+    Code flags(item, GenLang::typescript);
+
+    if (item->HasValue(prop_alignment))
+    {
+        flags.Add(item->as_string(prop_alignment));
+    }
+    if (item->HasValue(prop_flags))
+    {
+        if (!flags.empty())
+        {
+            flags.Str(" | ");
+        }
+        flags.Add(item->as_string(prop_flags));
+    }
+    has_border = item->HasValue(prop_borders) && !item->as_string(prop_borders).empty();
+    if (has_border)
+    {
+        if (!flags.empty())
+        {
+            flags.Str(" | ");
+        }
+        flags.Add(item->as_string(prop_borders));
+    }
+
+    return flags.GetCode();
+}
+
+void GenTypeScriptSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_sizer)
+{
+    const std::string sizer_name(sizer->get_NodeName(GenLang::typescript));
+    const std::string item_name(item->get_NodeName(GenLang::typescript));
+
+    // A spacer emits its own AddSpacer()/AddStretchSpacer() in ConstructionCode(), so it never
+    // reaches this helper.
+    Code add_code(item, GenLang::typescript);
+
+    // A wxStdDialogButtonSizer returned by Dialog.CreateStdDialogButtonSizer is still a sizer and
+    // is appended with AddSizer; every other sizer item takes AddWindow.
+    const bool as_sizer = item_is_sizer || item->is_Gen(gen_wxStdDialogButtonSizer);
+    add_code.Str(sizer_name)
+        .Str(as_sizer ? ".AddSizer(" : ".AddWindow(")
+        .Str(item_name)
+        .Str(".ptr, ")
+        .Str(std::to_string(item->as_int(prop_proportion)))
+        .Str(", ");
+
+    bool has_border = false;
+    const std::string flags = BuildTypeScriptSizerFlags(item, has_border);
+    if (flags.empty())
+    {
+        add_code.Str("0");
+    }
+    else
+    {
+        add_code.Str(flags);
+    }
+
+    add_code.Str(", ");
+    if (has_border)
+    {
+        const int border_size = item->as_int(prop_border_size);
+        add_code.itoa(border_size > 0 ? border_size : 0);
+    }
+    else
+    {
+        add_code.Str("0");
+    }
+
+    add_code.Str(", null)").Str(add_code.get_traits().stmt_end);
+    source->writeLine(add_code);
+}
+
+std::string GetRustFactoryName(std::string_view wx_class)
+{
+    std::string class_name(wx_class);
+    if (class_name.starts_with("wx"))
+    {
+        return class_name.substr(2);
+    }
+    return class_name;
+}
+
+// kwxRust exposes its constants as zero-argument functions in `wx::constants` (ID_ANY(),
+// VERTICAL(), EXPAND()). A wx flag value such as "wxEXPAND" or "wxVSCROLL|wxHSCROLL" is split at
+// the '|' and each piece is rewritten with Code::FfiConstant(). Returns "0" when no flag is set.
+std::string GetRustFlagExpression(Node* node, std::string_view wx_flags)
+{
+    std::string expression;
+    const wxue::ViewVector parts(wx_flags, "|", wxue::TRIM::both);
+    for (const auto& part: parts)
+    {
+        if (part.empty())
+        {
+            continue;
+        }
+        std::string name(part);
+        if (name.starts_with("wx"))
+        {
+            name.erase(0, 2);
+        }
+        if (!expression.empty())
+        {
+            expression += " | ";
+        }
+        const Code constant(node, GenLang::rust);
+        expression += constant.FfiConstant(name);
+    }
+    return expression.empty() ? std::string("0") : expression;
+}
+
+void GenRustFormCtor(Code& code, std::string_view class_type, std::string_view default_style)
+{
+    Node* node = code.node();
+    const std::string form_var = GetRustFormVar(node);
+
+    code.Str("let ").Str(form_var).Str(" = ").Str(class_type);
+
+    // A kwxRust constructor takes `&impl WxWindow`, so a top-level form passes the NO_PARENT
+    // sentinel rather than the raw handle. A form with only the default wxID_ANY and no declared
+    // size uses the short builder (`Frame::new`), which takes only the parent and title -- the
+    // exact form the known-good file uses. A real id or a declared size needs `new_full`, whose
+    // Rect carries the size and whose id/style are wrapper values. prop_pos is not expressed by
+    // either builder for the kwx languages (the TS/Go factories also pass -1, -1), so it stays
+    // unreported rather than being claimed here.
+    const wxSize size = node->as_wxSize(prop_size);
+    const bool has_real_id = code.HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY";
+    if (size == wxDefaultSize && !has_real_id)
+    {
+        code.Str("::new(&NO_PARENT, ").QuotedString(prop_title).Str(")");
+        code.Str(code.get_traits().stmt_end);
+        return;
+    }
+
+    // new_full(&NO_PARENT, id, title, Rect { x, y, width, height }, style)
+    code.Str("::new_full(&NO_PARENT, ");
+    if (has_real_id)
+    {
+        std::string id_name(node->as_string(prop_id));
+        if (id_name.starts_with("wx"))
+        {
+            id_name.erase(0, 2);
+        }
+        code.Str(code.FfiConstant(id_name));
+    }
+    else
+    {
+        code.Str(code.FfiConstant("ID_ANY"));
+    }
+    code.Comma().QuotedString(prop_title);
+    if (size == wxDefaultSize)
+    {
+        code.Str(", wx::support::Rect::default(), ");
+    }
+    else
+    {
+        code.Str(", wx::support::Rect { x: -1, y: -1, width: ")
+            .itoa(size.x)
+            .Str(", height: ")
+            .itoa(size.y)
+            .Str(" }, ");
+    }
+    if (code.HasValue(prop_style))
+    {
+        code.Str(GetRustFlagExpression(node, node->as_string(prop_style)));
+    }
+    else
+    {
+        std::string style_name(default_style);
+        if (style_name.starts_with("wx"))
+        {
+            style_name.erase(0, 2);
+        }
+        code.Str(code.FfiConstant(style_name));
+    }
+    code.Str(")").Str(code.get_traits().stmt_end);
+}
+
+void GenRustSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_sizer)
+{
+    const std::string sizer_name(NodeVarName(sizer, GenLang::rust));
+    const std::string item_name(NodeVarName(item, GenLang::rust));
+
+    // A wxStdDialogButtonSizer is a Sizer in kwxRust (StdDialogButtonSizer -> BoxSizer -> Sizer),
+    // so it is appended with add_sizer like any other sizer.
+    const bool as_sizer = item_is_sizer || item->is_Gen(gen_wxStdDialogButtonSizer);
+
+    Code add_code(item, GenLang::rust);
+    add_code.Str(sizer_name)
+        .Str(as_sizer ? ".add_sizer(" : ".add_window(")
+        .Str("&")
+        .Str(item_name)
+        .Str(", ")
+        .Str(std::to_string(item->as_int(prop_proportion)))
+        .Str(", ");
+
+    // The flag expression is the alignment, the expand/shaped bits and the border sides; the border
+    // size is the separate `border` argument, exactly as the wrapper's add_window() declares it
+    // (sizer.rs:169).
+    std::string flags;
+    auto append_flags = [&flags](std::string_view expression)
+    {
+        if (expression.empty() || expression == "0")
+        {
+            return;
+        }
+        if (!flags.empty())
+        {
+            flags += " | ";
+        }
+        flags += expression;
+    };
+    if (item->HasValue(prop_alignment))
+    {
+        append_flags(GetRustFlagExpression(item, item->as_string(prop_alignment)));
+    }
+    if (item->HasValue(prop_flags))
+    {
+        append_flags(GetRustFlagExpression(item, item->as_string(prop_flags)));
+    }
+    if (item->HasValue(prop_borders))
+    {
+        append_flags(GetRustFlagExpression(item, item->as_string(prop_borders)));
+    }
+    if (flags.empty())
+    {
+        flags = "0";
+    }
+
+    const int border_size = item->HasValue(prop_borders) ? item->as_int(prop_border_size) : 0;
+    add_code.Str(flags)
+        .Str(", ")
+        .itoa(border_size > 0 ? border_size : 0)
+        .Str(", std::ptr::null_mut())")
+        .Str(add_code.get_traits().stmt_end);
+    source->writeLine(add_code);
+}
+
+std::string GetJuliaFlagExpression(Node* node, std::string_view wx_flags)
+{
+    std::string expression;
+    const wxue::ViewVector parts(wx_flags, "|", wxue::TRIM::both);
+    for (const auto& part: parts)
+    {
+        if (part.empty())
+        {
+            continue;
+        }
+        std::string name(part);
+        if (name.starts_with("wx"))
+        {
+            name.erase(0, 2);
+        }
+        if (!expression.empty())
+        {
+            expression += " | ";
+        }
+        const Code constant(node, GenLang::julia);
+        expression += constant.FfiConstant(name);
+    }
+    return expression;
+}
+
+std::string GetJuliaIdExpression(Node* node)
+{
+    std::string id_name;
+    if (node->HasValue(prop_id))
+    {
+        id_name = node->as_string(prop_id);
+    }
+    else
+    {
+        id_name = "wxID_ANY";
+    }
+    if (id_name.starts_with("wx"))
+    {
+        id_name.erase(0, 2);
+    }
+    const Code id_code(node, GenLang::julia);
+    return id_code.FfiConstant(id_name);
+}
+
+void GenJuliaWindowPosSizeStyleArgs(Code& code, std::string_view default_style)
+{
+    const Node* node = code.node();
+
+    // Position: -1, -1 signals the default position to the wrapper factory.
+    code.Comma();
+    const wxPoint position = node->as_wxPoint(prop_pos);
+    if (position == wxDefaultPosition)
+    {
+        code.Str("-1").Comma().Str("-1");
+    }
+    else
+    {
+        code.itoa(position.x).Comma().itoa(position.y);
+    }
+
+    // Size: a child control with no explicit size falls back to the node's minimum_size so it is
+    // not constructed at zero size; a form (or a node with neither) is given -1, -1.
+    code.Comma();
+    wxSize size = node->as_wxSize(prop_size);
+    if (size == wxDefaultSize && !node->is_Form())
+    {
+        size = node->as_wxSize(prop_minimum_size);
+    }
+    if (size == wxDefaultSize)
+    {
+        code.Str("-1").Comma().Str("-1");
+    }
+    else
+    {
+        code.itoa(size.x).Comma().itoa(size.y);
+    }
+
+    // Style: both prop_style and prop_window_style are expressed as KwxFFI constant functions. The
+    // kwxJulia factories take a single integer, so the pieces are joined with ` | `.
+    code.Comma();
+    std::string style_expression;
+    if (node->HasValue(prop_style))
+    {
+        style_expression = GetJuliaFlagExpression(code.node(), node->as_string(prop_style));
+    }
+    if (node->HasValue(prop_window_style))
+    {
+        const std::string window_style =
+            GetJuliaFlagExpression(code.node(), node->as_string(prop_window_style));
+        if (!window_style.empty())
+        {
+            if (!style_expression.empty())
+            {
+                style_expression += " | ";
+            }
+            style_expression += window_style;
+        }
+    }
+    if (style_expression.empty())
+    {
+        style_expression = std::string(default_style);
+    }
+    code.Str(style_expression);
+}
+
+void GenJuliaSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_sizer)
+{
+    // Every generated Julia local uses the node's own name (get_NodeName), which is what the
+    // fixture ConstructionCode() emits as `NAME = wxXxx(...)` and what the rest of the form
+    // references afterwards. MakeIdentifier() must not be used here: it would respell deltaSizer
+    // as delta_sizer, which no construction line declares.
+    const std::string sizer_name(sizer->get_NodeName(GenLang::julia));
+    const std::string item_name(item->get_NodeName(GenLang::julia));
+
+    // A wxStdDialogButtonSizer is a Sizer in kwxJulia (StdDialogButtonSizer -> BoxSizer -> Sizer),
+    // so it is appended with add_sizer! like any other sizer.
+    const bool as_sizer = item_is_sizer || item->is_Gen(gen_wxStdDialogButtonSizer);
+
+    Code add_code(item, GenLang::julia);
+    add_code.Str(as_sizer ? "add_sizer!(" : "add_window!(")
+        .Str(sizer_name)
+        .Comma()
+        .Str(item_name)
+        .Str(", ")
+        .Str(std::to_string(item->as_int(prop_proportion)))
+        .Str(", ");
+
+    // The flag expression is the alignment, the expand/shaped bits and the border sides; the border
+    // size is the separate `border` argument, exactly as the wrapper's add_window!() declares it
+    // (wxsizer_gen.jl:113).
+    std::string flags;
+    auto append_flags = [&flags](std::string_view expression)
+    {
+        if (expression.empty() || expression == "0")
+        {
+            return;
+        }
+        if (!flags.empty())
+        {
+            flags += " | ";
+        }
+        flags += expression;
+    };
+    if (item->HasValue(prop_alignment))
+    {
+        append_flags(GetJuliaFlagExpression(item, item->as_string(prop_alignment)));
+    }
+    if (item->HasValue(prop_flags))
+    {
+        append_flags(GetJuliaFlagExpression(item, item->as_string(prop_flags)));
+    }
+    if (item->HasValue(prop_borders))
+    {
+        append_flags(GetJuliaFlagExpression(item, item->as_string(prop_borders)));
+    }
+    if (flags.empty())
+    {
+        flags = "0";
+    }
+
+    const int border_size = item->HasValue(prop_borders) ? item->as_int(prop_border_size) : 0;
+    add_code.Str(flags).Str(", ").itoa(border_size > 0 ? border_size : 0).Str(", C_NULL)");
+    source->writeLine(add_code);
+}
+
+std::string GetFortranFlagExpression(const Code& code, std::string_view wx_flags)
+{
+    // Fortran has no bitwise-or operator, so a flag mask is a nested `ior(a, b)` expression
+    // over the wrapper's zero-argument constant functions (kwxffi_global.f90 `wxALL()`).
+    std::string expression;
+    const wxue::ViewVector parts(wx_flags, "|", wxue::TRIM::both);
+    for (const auto& part: parts)
+    {
+        if (part.empty() || part == "wx")
+        {
+            continue;
+        }
+        std::string name(part);
+        if (name.starts_with("wx") && name.size() > 2)
+        {
+            name.erase(0, 2);
+        }
+        const std::string constant_name = code.FfiConstant(name);
+        if (expression.empty())
+        {
+            expression = constant_name;
+        }
+        else
+        {
+            expression = "ior(" + expression + ", " + constant_name + ")";
+        }
+    }
+    return expression;
+}
+
+std::string GetFortranIdExpression(Node* node)
+{
+    std::string id_name;
+    if (node->HasValue(prop_id))
+    {
+        id_name = node->as_string(prop_id);
+    }
+    else
+    {
+        id_name = "wxID_ANY";
+    }
+    if (id_name.starts_with("wx"))
+    {
+        id_name.erase(0, 2);
+    }
+    const Code id_code(node, GenLang::fortran);
+    return id_code.FfiConstant(id_name);
+}
+
+void GenFortranWindowPosSizeStyleArgs(Code& code, std::string_view default_style,
+                                      bool style_is_long)
+{
+    const Node* node = code.node();
+
+    // Position: -1, -1 signals the default position to the wrapper factory.
+    code.Comma();
+    const wxPoint position = node->as_wxPoint(prop_pos);
+    if (position == wxDefaultPosition)
+    {
+        code.Str("-1").Comma().Str("-1");
+    }
+    else
+    {
+        code.itoa(position.x).Comma().itoa(position.y);
+    }
+
+    // Size: a child control with no explicit size falls back to the node's minimum_size so it is
+    // not constructed at zero size; a form (or a node with neither) is given -1, -1.
+    code.Comma();
+    wxSize size = node->as_wxSize(prop_size);
+    if (size == wxDefaultSize && !node->is_Form())
+    {
+        size = node->as_wxSize(prop_minimum_size);
+    }
+    if (size == wxDefaultSize)
+    {
+        code.Str("-1").Comma().Str("-1");
+    }
+    else
+    {
+        code.itoa(size.x).Comma().itoa(size.y);
+    }
+
+    // Style: both prop_style and prop_window_style are expressed as kwxFFI constant functions,
+    // combined with ior() because Fortran has no bitwise-or operator.
+    code.Comma();
+    std::string style_expression;
+    if (node->HasValue(prop_style))
+    {
+        style_expression = GetFortranFlagExpression(code, node->as_string(prop_style));
+    }
+    if (node->HasValue(prop_window_style))
+    {
+        const std::string window_style =
+            GetFortranFlagExpression(code, node->as_string(prop_window_style));
+        if (!window_style.empty())
+        {
+            if (style_expression.empty())
+            {
+                style_expression = window_style;
+            }
+            else
+            {
+                style_expression = "ior(" + style_expression + ", " + window_style + ")";
+            }
+        }
+    }
+    if (style_expression.empty())
+    {
+        style_expression = std::string(default_style);
+    }
+    if (style_is_long)
+    {
+        style_expression = "int(" + style_expression + ", kind=c_long)";
+    }
+    code.Str(style_expression);
+}
+
+void GenFortranSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_sizer)
+{
+    const std::string sizer_name(sizer->get_NodeName(GenLang::fortran));
+    const std::string item_name(item->get_NodeName(GenLang::fortran));
+
+    // A wxStdDialogButtonSizer is a Sizer in kwxFortran (StdDialogButtonSizer -> BoxSizer ->
+    // Sizer), so it is appended with wx_sizer_add_sizer like any other sizer.
+    const bool as_sizer = item_is_sizer || item->is_Gen(gen_wxStdDialogButtonSizer);
+
+    // The wrapper signatures are wx_sizer_add_window(self, window, option, flag, border,
+    // userdata) and wx_sizer_add_sizer(self, sizer, option, flag, border, userdata)
+    // (wx_sizer.f90:236, wx_sizer.f90:246). Both are subroutines, so the statement needs `call `.
+    Code add_code(item, GenLang::fortran);
+    add_code.Str(as_sizer ? "call wx_sizer_add_sizer(" : "call wx_sizer_add_window(")
+        .Str(sizer_name)
+        .Comma()
+        .Str(item_name)
+        .Str(", ")
+        .Str(std::to_string(item->as_int(prop_proportion)))
+        .Str(", ");
+
+    // The flag argument is the alignment, the expand/shaped bits and the border sides; the border
+    // size is the separate `border` argument.
+    std::string flags;
+    auto append_flags = [&flags](std::string_view expression)
+    {
+        if (expression.empty() || expression == "0")
+        {
+            return;
+        }
+        if (flags.empty())
+        {
+            flags = expression;
+            return;
+        }
+        flags = "ior(" + flags + ", " + std::string(expression) + ")";
+    };
+    if (item->HasValue(prop_alignment))
+    {
+        append_flags(GetFortranFlagExpression(add_code, item->as_string(prop_alignment)));
+    }
+    if (item->HasValue(prop_flags))
+    {
+        append_flags(GetFortranFlagExpression(add_code, item->as_string(prop_flags)));
+    }
+    if (item->HasValue(prop_borders))
+    {
+        append_flags(GetFortranFlagExpression(add_code, item->as_string(prop_borders)));
+    }
+    if (flags.empty())
+    {
+        flags = "0";
+    }
+
+    const int border_size = item->HasValue(prop_borders) ? item->as_int(prop_border_size) : 0;
+    add_code.Str(flags).Str(", ").itoa(border_size > 0 ? border_size : 0).Str(", c_null_ptr)");
+    source->writeLine(add_code);
+}
+
+std::string GetLuaJITFlagExpression(Node* node, std::string_view wx_flags)
+{
+    // Lua has no bitwise-or operator, so a flag mask is the sum of the `wx` module constants
+    // (``wx.EXPAND + wx.ALL``). Each piece is rewritten with Code::FfiConstant() (``wx.EXPAND``).
+    std::string expression;
+    const wxue::ViewVector parts(wx_flags, "|", wxue::TRIM::both);
+    for (const auto& part: parts)
+    {
+        if (part.empty() || part == "wx")
+        {
+            continue;
+        }
+        std::string name(part);
+        if (name.starts_with("wx") && name.size() > 2)
+        {
+            name.erase(0, 2);
+        }
+        if (!expression.empty())
+        {
+            expression += " + ";
+        }
+        const Code constant(node, GenLang::luajit);
+        expression += constant.FfiConstant(name);
+    }
+    return expression;
+}
+
+std::string GetLuaJITIdExpression(Node* node)
+{
+    std::string id_name;
+    if (node->HasValue(prop_id))
+    {
+        id_name = node->as_string(prop_id);
+    }
+    else
+    {
+        id_name = "wxID_ANY";
+    }
+    if (id_name.starts_with("wx") && id_name.size() > 2)
+    {
+        id_name.erase(0, 2);
+    }
+    const Code id_code(node, GenLang::luajit);
+    return id_code.FfiConstant(id_name);
+}
+
+void GenLuaJITWindowPosSizeStyleArgs(Code& code, std::string_view default_style)
+{
+    Node* node = code.node();
+
+    // Position: -1, -1 signals the default position to the wrapper factory.
+    code.Comma();
+    const wxPoint position = node->as_wxPoint(prop_pos);
+    if (position == wxDefaultPosition)
+    {
+        code.Str("-1").Comma().Str("-1");
+    }
+    else
+    {
+        code.itoa(position.x).Comma().itoa(position.y);
+    }
+
+    // Size: a child control with no explicit size falls back to the node's minimum_size so it is
+    // not constructed at zero size; a form is given -1, -1.
+    code.Comma();
+    wxSize size = node->as_wxSize(prop_size);
+    if (size == wxDefaultSize && !node->is_Form())
+    {
+        size = node->as_wxSize(prop_minimum_size);
+    }
+    if (size == wxDefaultSize)
+    {
+        code.Str("-1").Comma().Str("-1");
+    }
+    else
+    {
+        code.itoa(size.x).Comma().itoa(size.y);
+    }
+
+    // Style: both prop_style and prop_window_style are expressed as `wx` module constants joined
+    // with ` + ` because Lua has no bitwise-or operator.
+    code.Comma();
+    std::string style_expression;
+    if (node->HasValue(prop_style))
+    {
+        style_expression = GetLuaJITFlagExpression(node, node->as_string(prop_style));
+    }
+    if (node->HasValue(prop_window_style))
+    {
+        const std::string window_style =
+            GetLuaJITFlagExpression(node, node->as_string(prop_window_style));
+        if (!window_style.empty())
+        {
+            if (!style_expression.empty())
+            {
+                style_expression += " + ";
+            }
+            style_expression += window_style;
+        }
+    }
+    if (style_expression.empty())
+    {
+        style_expression = std::string(default_style);
+    }
+    code.Str(style_expression);
+}
+
+void GenLuaJITSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_sizer)
+{
+    // Every generated LuaJIT local uses the node's own name (get_NodeName), which is what the
+    // fixture ConstructionCode() emits as `NAME = wx_classes.wxXxx.Create(...)` and what the rest
+    // of the form references afterwards. MakeIdentifier() must not be used here: it would respell
+    // deltaSizer as delta_sizer, which no construction line declares.
+    const std::string sizer_name(sizer->get_NodeName(GenLang::luajit));
+    const std::string item_name(item->get_NodeName(GenLang::luajit));
+
+    // A wxStdDialogButtonSizer is a Sizer in kwxLuaJIT (StdDialogButtonSizer -> BoxSizer -> Sizer),
+    // so it is appended with AddSizer like any other sizer.
+    const bool as_sizer = item_is_sizer || item->is_Gen(gen_wxStdDialogButtonSizer);
+
+    // The wrapper signatures are wxSizer:AddWindow(self, window, option, flag, border, userData)
+    // and wxSizer:AddSizer(self, sizer, option, flag, border, userData) (wxsizer_gen.lua:101/97).
+    // Both take a plain numeric flag mask and a separate border size.
+    Code add_code(item, GenLang::luajit);
+    add_code.Str(sizer_name)
+        .Function(as_sizer ? "AddSizer(" : "AddWindow(")
+        .Str(item_name)
+        .Str(", ")
+        .Str(std::to_string(item->as_int(prop_proportion)))
+        .Str(", ");
+
+    std::string flags;
+    auto append_flags = [&flags](std::string_view expression)
+    {
+        if (expression.empty() || expression == "0")
+        {
+            return;
+        }
+        if (!flags.empty())
+        {
+            flags += " + ";
+        }
+        flags += expression;
+    };
+    if (item->HasValue(prop_alignment))
+    {
+        append_flags(GetLuaJITFlagExpression(item, item->as_string(prop_alignment)));
+    }
+    if (item->HasValue(prop_flags))
+    {
+        append_flags(GetLuaJITFlagExpression(item, item->as_string(prop_flags)));
+    }
+    if (item->HasValue(prop_borders))
+    {
+        append_flags(GetLuaJITFlagExpression(item, item->as_string(prop_borders)));
+    }
+    if (flags.empty())
+    {
+        flags = "0";
+    }
+
+    const int border_size = item->HasValue(prop_borders) ? item->as_int(prop_border_size) : 0;
+    add_code.Str(flags).Str(", ").itoa(border_size > 0 ? border_size : 0).Str(", nil)");
+    source->writeLine(add_code);
 }
 
 static void GenStyle(Node* node, wxue::string& code, const char* prefix)

@@ -23,4 +23,11 @@ public:
     // The kwx TypeScript corpus keeps the "wx" prefix on wrapper class names (wxFrame,
     // wxButton), so names are passed through unchanged.
     [[nodiscard]] std::string MapClassName(std::string_view wx_class_name) override;
+
+    // TypeScript: wxFrame -> wxFrame, createWxFrame(...), receiver.Method(...)
+    // (wxFrame_gen.ts:17/229 `export class wxFrame`, `createWxFrame`).
+    [[nodiscard]] std::string ClassTypeName(std::string_view wx_class) override;
+    [[nodiscard]] std::string ConstructorName(std::string_view wx_class) override;
+    [[nodiscard]] std::string MethodCall(std::string_view receiver,
+                                         std::string_view method) override;
 };

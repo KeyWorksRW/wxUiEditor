@@ -8,6 +8,7 @@
 #pragma once
 
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "base_generator.h"              // BaseGenerator -- Base Generator class
@@ -39,6 +40,123 @@ void InsertGeneratorInclude(Node* node, const std::string& include, std::set<std
 // This is *NOT* the same as get_NodeName() -- this will handle wxStaticBox and
 // wxCollapsiblePane parents as well as "normal" parents
 wxue::string get_ParentName(Node* node, GenLang language);
+
+// Go: emits ", <id>" -- the id argument every `wx.NewXxx(parent, id, ...)` factory takes.
+void GenGoWindowIdArg(Code& code);
+
+// Go: the factory name for a wx class, e.g. "wx.NewStaticText". Falls back to the bare class name
+// when it has no `wx` prefix.
+[[nodiscard]] std::string GetGoFactoryName(std::string_view wx_class);
+
+// Go: emits ", <left>, <top>, <width>, <height>, <style>" -- the trailing factory arguments. An
+// unset position uses -1, and an unset style emits `default_style`. A non-form control with no
+// explicit size falls back to its minimum_size, because a control inside a sizer that is
+// constructed at zero size never shows; a form keeps -1, -1 so wxWidgets chooses the size.
+void GenGoWindowPosSizeStyleArgs(Code& code, std::string_view default_style);
+
+// Go: emits the two statements that add `item` to `sizer`: a `NAME := wx.NewSizerFlags(prop)`
+// local, the flag chain terminals (`.Expand()`, `.Border(...)`, ...), then
+// `sizer.AddWindowFlags(item.Ptr(), NAME.Ptr())` (or AddSizerFlags for a sizer item). kwxGO's
+// Add*Flags take a built wxSizerFlags handle, so the flags cannot be inlined the way the other
+// languages' `Add(item, wxSizerFlags())` form allows.
+void GenGoSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_sizer);
+
+// TypeScript: the module-level factory for a wx class, e.g. "createWxStaticText". Falls back to
+// the bare class name when it has no `wx` prefix.
+[[nodiscard]] std::string GetTypeScriptFactoryName(std::string_view wx_class);
+
+// TypeScript: emits ", left, top, width, height, style" -- the trailing factory arguments. An
+// unset position uses -1, and an unset style emits `default_style`. A non-form control with no
+// explicit size falls back to its minimum_size so it is not constructed at zero size.
+// `bigint_style` wraps the style in BigInt(...), which the factories that declare a `bigint`
+// style parameter require.
+void GenTypeScriptWindowPosSizeStyleArgs(Code& code, std::string_view default_style,
+                                         bool bigint_style = false);
+
+// TypeScript: emits the single statement that adds `item` to `sizer`:
+// `sizer.AddWindow(item.ptr, proportion, flag, border, null)` -- or AddSizer for a sizer item,
+// AddSpacer for a spacer. kwxTypeScript's sizer methods take plain numbers, so the flags are
+// joined into an expression and the border is passed as the border size.
+void GenTypeScriptSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_sizer);
+
+// Rust: the wrapper type for a wx class, e.g. "StaticText". Falls back to the bare class name
+// when it has no `wx` prefix.
+[[nodiscard]] std::string GetRustFactoryName(std::string_view wx_class);
+
+// Rust: a wx flag value ("wxEXPAND", "wxOK|wxCANCEL") rewritten as the wrapper's constant
+// functions joined with ` | ` ("constants::EXPAND()"). Returns "0" when no flag is set.
+[[nodiscard]] std::string GetRustFlagExpression(Node* node, std::string_view wx_flags);
+
+// Rust: emits `let <form_var> = <class>::new(&NO_PARENT, "title");` for a top-level form. When the
+// form declares a non-default position or size, `new_full` is used instead, spelling the wrapper's
+// `wx::support::Rect`; `default_style` ("DEFAULT_FRAME_STYLE"/"DEFAULT_DIALOG_STYLE") is the style
+// the full builder receives when the form sets none.
+void GenRustFormCtor(Code& code, std::string_view class_type, std::string_view default_style);
+
+// Rust: emits the single statement that adds `item` to `sizer`:
+// `sizer.add_window(&item, proportion, flag, border, std::ptr::null_mut());` -- or add_sizer for a
+// sizer item. The kwxRust Sizer methods take plain integers and `&impl WxWindow`.
+void GenRustSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_sizer);
+
+// Julia: a wx flag value ("wxEXPAND", "wxOK|wxCANCEL") rewritten as the wrapper's constant
+// functions joined with ` | ` ("KwxFFI.EXPAND()"). Returns an empty string when no flag is set.
+[[nodiscard]] std::string GetJuliaFlagExpression(Node* node, std::string_view wx_flags);
+
+// Julia: the wrapper spelling of a node's id, e.g. `KwxFFI.ID_ANY()`. The kwxFFI Julia constants
+// are zero-argument functions in the KwxFFI submodule.
+[[nodiscard]] std::string GetJuliaIdExpression(Node* node);
+
+// Julia: emits ", left, top, width, height, style" -- the trailing factory arguments. An unset
+// position uses -1, and an unset style emits `default_style`, which may itself be "0". A
+// non-form control with no explicit size falls back to its minimum_size so it is not constructed
+// at zero size; a form keeps -1, -1 so wxWidgets chooses the size.
+void GenJuliaWindowPosSizeStyleArgs(Code& code, std::string_view default_style);
+
+// Julia: emits the single statement that adds `item` to `sizer`:
+// `add_window!(sizer, item, proportion, flag, border, C_NULL)` -- or add_sizer! for a sizer item.
+// kwxJulia takes the receiver first and the border as a separate integer argument.
+void GenJuliaSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_sizer);
+
+// Fortran: the wrapper spelling of a node's id, e.g. `wxID_ANY()`. kwxFortran's constants are
+// zero-argument module functions (wx/kwxffi_global.f90).
+[[nodiscard]] std::string GetFortranIdExpression(Node* node);
+
+// Fortran: a wx flag value ("wxEXPAND", "wxOK|wxCANCEL") rewritten as the wrapper's constant
+// functions combined with `ior(...)` -- Fortran has no bitwise-or operator. Returns an empty string
+// when no flag is set. The Code supplies the constant spelling; no node is needed.
+[[nodiscard]] std::string GetFortranFlagExpression(const Code& code, std::string_view wx_flags);
+
+// Fortran: emits ", left, top, width, height, style" -- the trailing factory arguments. An unset
+// position uses -1, an unset style emits `default_style` (which may be "0"), and a non-form
+// control with no explicit size falls back to its minimum_size (matching
+// GenJuliaWindowPosSizeStyleArgs). `style_is_long` wraps the style in `int(..., kind=c_long)` for
+// the wrappers whose style dummy is integer(c_long) (wxSlider, wxMenuItem).
+void GenFortranWindowPosSizeStyleArgs(Code& code, std::string_view default_style,
+                                      bool style_is_long = false);
+
+// Fortran: emits `call wx_sizer_add_window(sizer, item, proportion, flag, border, c_null_ptr)` --
+// or wx_sizer_add_sizer for a sizer item. The receiver is first and the border is a separate
+// integer.
+void GenFortranSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_sizer);
+
+// LuaJIT: a wx flag value ("wxEXPAND", "wxOK|wxCANCEL") rewritten as the `wx` module constants
+// joined with ` + ` ("wx.EXPAND + wx.ALL"). Lua has no bitwise-or operator, so a mask is summed
+// instead. Returns an empty string when no flag is set.
+[[nodiscard]] std::string GetLuaJITFlagExpression(Node* node, std::string_view wx_flags);
+
+// LuaJIT: the wrapper spelling of a node's id, e.g. `wx.ID_ANY`.
+[[nodiscard]] std::string GetLuaJITIdExpression(Node* node);
+
+// LuaJIT: emits `, left, top, width, height, style` -- the trailing factory arguments. An unset
+// position uses -1, and an unset style emits `default_style`, which may itself be "0". A non-form
+// control with no explicit size falls back to its minimum_size so it is not constructed at zero
+// size; a form keeps -1, -1 so wxWidgets chooses the size.
+void GenLuaJITWindowPosSizeStyleArgs(Code& code, std::string_view default_style);
+
+// LuaJIT: emits `sizer:AddWindow(item, proportion, flag, border, nil)` -- or `:AddSizer` for a
+// sizer item. The kwxLuaJIT sizer methods take a plain numeric flag mask and a separate border
+// size, and they unwrap the wrapper argument themselves.
+void GenLuaJITSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_sizer);
 
 // Returns true when the project targets C++ wxWidgets 3.3.0 or later. In that case generated
 // code must use std:: containers, because the wxWidgets container classes are legacy there.

@@ -22,4 +22,11 @@ public:
 
     // wxButton → Button (Julia uses module-qualified: wx.Frame)
     [[nodiscard]] std::string MapClassName(std::string_view wx_class_name) override;
+
+    // Julia: wxFrame -> wxFrame, wxFrame(...) or kwxApp_Create(...), and the receiver-first
+    // free-function form `method!(receiver, args)` (wxframe_gen.jl:3, wxevthandler_gen.jl:59).
+    [[nodiscard]] std::string ClassTypeName(std::string_view wx_class) override;
+    [[nodiscard]] std::string ConstructorName(std::string_view wx_class) override;
+    [[nodiscard]] std::string MethodCall(std::string_view receiver,
+                                         std::string_view method) override;
 };

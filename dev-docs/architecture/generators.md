@@ -45,3 +45,42 @@ A typical generator header file will look something like the following:
 - `RequiredHandlers` should return the XRC required handler for the object.
 
 Look at base_generator.h to view all of the functions that can be called. Note that if a function in the base_generator.h header file does not define the return code in the header file itself, then it means there is a default definition in base_generator.cpp. In that case, if a generator needs to override this function, you should first look at the default definition to see if you need to first call the BaseGenerator version before adding to it with a generator-specific version.
+
+## Expressing the six kwxFFI languages
+
+A generator writes one `ConstructionCode(Code&)` and one `SettingsCode(Code&)`; it does not write
+one per language. `BaseCodeGenerator::GenConstruction()` in
+`src/generate/writers/gen_construction.cpp` walks the node tree, calls the node's
+`ConstructionCode()` to emit the creation call, then calls `GenSettings()` to emit everything that
+follows construction. The `Code` object carries the language, so the same body emits C++, Python,
+Ruby, and all six kwxFFI languages (`fortran`, `go`, `julia`, `luajit`, `rust`, `typescript`).
+
+Inside those bodies an FFI branch asks the role/naming layer rather than hard-coding a wrapper
+member:
+
+- `ffi_roles.h` — `IsFfiKnownRole()`, `GetFfiRoleOwner()`, `GetFfiClassName()`: the fixed role
+  vocabulary, the wrapper class that owns a role, and the mapping from a pseudo node to the wx class
+  that performs its operation.
+- `ffi_names.h` — `GetFfiFormInfo()`, `SplitTokens()`/`JoinSnake()`/`JoinPascal()`,
+  `MakeIdentifier()`, `NodeVarName()`, and the per-language form-variable and parent-reference
+  helpers (`Get<Lang>FormVar()`, `Get<Lang>ParentRef()`).
+- `LanguageTraits` call-form fields (`class_type_style`, `ctor_style`, `pointer_accessor`,
+  `role_scope_qualifier`) plus `LanguageStrategy::ClassTypeName()`/`ConstructorName()`/
+  `MethodCall()`: how a wx class becomes a wrapper type name, constructor symbol and method call.
+
+### The `GetFfiHandledProps()` gate
+
+A generator overrides `GetFfiHandledProps()` in `base_generator.h` to declare the properties its
+`ConstructionCode()`/`SettingsCode()` bodies actually express in the six kwxFFI languages. Everything
+not in that list is reported by `isLanguagePropSupported()`, written beside the emitted code as a
+comment, and counted by `ReportKwxEvidenceDiagnostic()` in
+`src/generate/writers/gen_construction.cpp`. An empty span declares nothing, so a generator that
+has not been audited makes no claim rather than a false one. Keep this list truthful: a property
+that is emitted but not declared makes the report lie in the other direction.
+
+### Capability evidence
+
+`src/generate/kwx_verified.json` is the only capability evidence. `LoadKwxEvidence()` in
+`kwx_evidence.h` reads it, and `--gen_supported`, the gap matrix and the conformance kit read the
+loaded table. An entry exists only for a `(language, class)` pair that a passing drive exercised;
+the file is never hand-edited to claim a pass.

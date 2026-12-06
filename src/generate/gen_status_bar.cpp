@@ -8,7 +8,10 @@
 
 #include <wx/statusbr.h>  // wxStatusBar class interface
 
+#include <array>  // std::to_array
+
 #include "code.h"             // Code -- Helper class for generating code
+#include "ffi_names.h"        // GetGoFormReceiver
 #include "gen_common.h"       // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"    // Common XRC generating functions
 #include "mockup_parent.h"    // Top-level MockUp Parent window
@@ -121,6 +124,205 @@ bool StatusBarGenerator::ConstructionCode(Code& code)
         code.Eol().FormFunction("SetStatusBar(").NodeName().EndFunction();
         return true;
     }
+
+    if (code.is_fortran())
+    {
+        // statusBar = wx_frame_create_status_bar(form_window, 1, wxSTB_DEFAULT_STYLE(),
+        //     wxID_ANY()) -- kwxFortran attaches a status bar through the frame (wx_frame.f90:251);
+        // a pre-built wxStatusBar cannot be handed to the frame. The default style is spelled out
+        // because the wrapper has no optional parameters.
+        code.Eol(eol_if_needed)
+            .NodeName()
+            .Str(" = wx_frame_create_status_bar(")
+            .Str(GetFortranFormVar(node->get_Form()))
+            .Comma()
+            .itoa(num_fields)
+            .Comma();
+        if (node->HasValue(prop_style))
+        {
+            code.Str(GetFortranFlagExpression(code, node->as_string(prop_style)));
+        }
+        else
+        {
+            code.Str(code.FfiConstant("STB_DEFAULT_STYLE"));
+        }
+        code.Comma();
+        if (node->HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY")
+        {
+            std::string id_name(node->as_string(prop_id));
+            if (id_name.starts_with("wx"))
+            {
+                id_name.erase(0, 2);
+            }
+            code.Str(code.FfiConstant(id_name));
+        }
+        else
+        {
+            code.Str(code.FfiConstant("ID_ANY"));
+        }
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_julia())
+    {
+        // kwxJulia attaches a status bar through create_status_bar(frame, number, style, id)
+        // (wxframe_gen.jl:157) -- a pre-built wxStatusBar cannot be handed to the frame. The
+        // default style is spelled out because the wrapper has no optional parameters.
+        code.Eol(eol_if_needed)
+            .Str("create_status_bar(")
+            .Str(GetJuliaFormVar(node->get_Form()))
+            .Comma();
+        code.itoa(num_fields).Comma();
+        if (node->HasValue(prop_style))
+        {
+            code.Str(GetJuliaFlagExpression(node, node->as_string(prop_style)));
+        }
+        else
+        {
+            code.Str(code.FfiConstant("STB_DEFAULT_STYLE"));
+        }
+        code.Comma();
+        if (node->HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY")
+        {
+            std::string id_name(node->as_string(prop_id));
+            if (id_name.starts_with("wx"))
+            {
+                id_name.erase(0, 2);
+            }
+            code.Str(code.FfiConstant(id_name));
+        }
+        else
+        {
+            code.Str(code.FfiConstant("ID_ANY"));
+        }
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_go())
+    {
+        // kwxGO attaches a status bar through Frame.CreateStatusBar(number, style, id) -- a
+        // pre-built wxStatusBar cannot be handed to the frame. The default style is spelled out
+        // because the wrapper has no optional parameters.
+        code.Eol(eol_if_needed)
+            .Str(GetGoFormReceiver(node->get_Form()))
+            .Str(".CreateStatusBar(")
+            .itoa(num_fields)
+            .Comma();
+        if (node->HasValue(prop_style))
+        {
+            code.Add(prop_style);
+        }
+        else
+        {
+            code.Add("wxSTB_DEFAULT_STYLE");
+        }
+        code.Comma();
+        if (node->HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY")
+        {
+            code.Add(prop_id);
+        }
+        else
+        {
+            code.Add("wxID_ANY");
+        }
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_rust())
+    {
+        // kwxRust attaches a status bar through Frame::create_status_bar(number, style, id)
+        // (frame.rs:188) -- a pre-built wxStatusBar cannot be handed to the frame. The default
+        // style is spelled out because the wrapper has no optional parameters.
+        code.Eol(eol_if_needed)
+            .Str(GetRustFormVar(node->get_Form()))
+            .Str(".create_status_bar(")
+            .itoa(num_fields)
+            .Comma();
+        if (node->HasValue(prop_style))
+        {
+            code.Str(GetRustFlagExpression(node, node->as_string(prop_style)));
+        }
+        else
+        {
+            code.Str(code.FfiConstant("STB_DEFAULT_STYLE"));
+        }
+        code.Comma();
+        if (node->HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY")
+        {
+            std::string id_name(node->as_string(prop_id));
+            if (id_name.starts_with("wx"))
+            {
+                id_name.erase(0, 2);
+            }
+            code.Str(code.FfiConstant(id_name));
+        }
+        else
+        {
+            code.Str(code.FfiConstant("ID_ANY"));
+        }
+        code.Str(")").Str(code.get_traits().stmt_end);
+        return true;
+    }
+
+    if (code.is_typescript())
+    {
+        // kwxTypeScript attaches a status bar through frame.CreateStatusBar(number, style, id) -- a
+        // pre-built wxStatusBar cannot be handed to the frame. The default style is spelled out
+        // because the wrapper has no optional parameters.
+        code.Eol(eol_if_needed)
+            .Str(GetTypeScriptFormVar(node->get_Form()))
+            .Str(".CreateStatusBar(")
+            .itoa(num_fields)
+            .Str(", ");
+        if (node->HasValue(prop_style))
+        {
+            code.Add(prop_style);
+        }
+        else
+        {
+            code.Add("wxSTB_DEFAULT_STYLE");
+        }
+        code.Str(", ");
+        if (node->HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY")
+        {
+            code.Add(prop_id);
+        }
+        else
+        {
+            code.Add("wxID_ANY");
+        }
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_luajit())
+    {
+        // kwxLuaJIT attaches a status bar through frame:CreateStatusBar(number, style, id)
+        // (wxframe_gen.lua:129) -- a pre-built wxStatusBar cannot be handed to the frame. The
+        // default style is spelled out because the wrapper has no optional parameters.
+        code.Eol(eol_if_needed)
+            .Str("local ")
+            .NodeName()
+            .Str(" = ")
+            .Str(GetLuaJITFormVar(node->get_Form()))
+            .Function("CreateStatusBar(")
+            .itoa(num_fields)
+            .Comma();
+        if (node->HasValue(prop_style))
+        {
+            code.Str(GetLuaJITFlagExpression(node, node->as_string(prop_style)));
+        }
+        else
+        {
+            code.Str(code.FfiConstant("STB_DEFAULT_STYLE"));
+        }
+        code.Comma().Str(GetLuaJITIdExpression(node)).EndFunction();
+        return true;
+    }
+
     code.Eol(eol_if_needed).AddAuto().NodeName().Str(" = ").FormFunction("CreateStatusBar(");
 
     // Note that CreateStatusBar() takes the style before the id -- the opposite order from the
@@ -390,6 +592,21 @@ int StatusBarGenerator::GetRequiredVersion(Node* node)
         return BaseGenerator::GetRequiredVersion(node);
     }
     return std::max(minRequiredVer + 1, BaseGenerator::GetRequiredVersion(node));
+}
+
+// ConstructionCode()/SettingsCode() branch on the field list, the id, the style and the window
+// name; AfterChildrenCode() is C++ only and emits nothing for the kwx languages. prop_subclass is
+// a C++ class-selection property, so it is deliberately absent.
+auto StatusBarGenerator::GetFfiHandledProps() const -> std::span<const GenEnum::PropName>
+{
+    static constexpr auto handled = std::to_array<GenEnum::PropName>({
+        prop_fields,
+        prop_id,
+        prop_style,
+        prop_window_style,
+        prop_window_name,
+    });
+    return handled;
 }
 
 bool StatusBarGenerator::GetIncludes(Node* node, std::set<std::string>& set_src,

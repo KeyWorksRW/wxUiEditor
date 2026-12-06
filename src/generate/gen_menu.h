@@ -14,6 +14,7 @@ class MenuGenerator : public BaseGenerator
 public:
     bool ConstructionCode(Code& code) override;
     bool AfterChildrenCode(Code& code) override;
+    auto GetFfiHandledProps() const -> std::span<const GenEnum::PropName> override;
 
     bool GetIncludes(Node* node, std::set<std::string>& set_src, std::set<std::string>& set_hdr,
                      GenLang /* language */) override;

@@ -8,6 +8,10 @@
 
 #include "language_traits.h"
 
+#include <algorithm>
+#include <cctype>
+
+#include "ffi_names.h"        // MakeIdentifier -- snake class spellings
 #include "node.h"             // Node class
 #include "project_handler.h"  // ProjectHandler class
 #include "strategy_cpp.h"
@@ -178,6 +182,8 @@ static constexpr LanguageTraits fortran_traits
     .removes_empty_parens = false,
     .supports_namespaces = true,
     .supports_classes = true,
+    .class_type_style = LanguageTraits::ClassTypeStyle::lower_snake_t,
+    .ctor_style = LanguageTraits::CtorStyle::snake_class_create,
 };
 
 static constexpr LanguageTraits go_traits
@@ -215,6 +221,9 @@ static constexpr LanguageTraits go_traits
     .removes_empty_parens = false,
     .supports_namespaces = true,
     .supports_classes = false,
+    .class_type_style = LanguageTraits::ClassTypeStyle::strip_prefix,
+    .ctor_style = LanguageTraits::CtorStyle::new_prefix,
+    .pointer_accessor = ".Ptr()",
 };
 
 static constexpr LanguageTraits julia_traits
@@ -233,8 +242,8 @@ static constexpr LanguageTraits julia_traits
     .line_offset = 1,
     .stmt_end = "",
     .construction_suffix = "",
-    .wx_prefix = "wx.",
-    .class_prefix = "wx.",
+    .wx_prefix = "KwxFFI.",
+    .class_prefix = "wx",
     .logical_and = " && ",
     .logical_or = " || ",
     .block_begin = "",
@@ -252,6 +261,9 @@ static constexpr LanguageTraits julia_traits
     .removes_empty_parens = false,
     .supports_namespaces = true,
     .supports_classes = true,
+    .class_type_style = LanguageTraits::ClassTypeStyle::identity,
+    .ctor_style = LanguageTraits::CtorStyle::class_function,
+    .role_scope_qualifier = "Base.",
 };
 
 static constexpr LanguageTraits luajit_traits
@@ -285,10 +297,14 @@ static constexpr LanguageTraits luajit_traits
     .supports_lambda_events = false,
     .needs_explicit_types = false,
     .has_header_files = false,
-    .method_case = LanguageTraits::MethodCase::snake_case,
+    // The kwxLuaJIT module tables spell their methods in PascalCase (`function M:SetTitle(text)`
+    // in wxframe_gen.lua:79), called with the colon operator: `frame:SetTitle(text)`.
+    .method_case = LanguageTraits::MethodCase::pascal_case,
     .removes_empty_parens = false,
     .supports_namespaces = false,
     .supports_classes = true,
+    .class_type_style = LanguageTraits::ClassTypeStyle::identity,
+    .ctor_style = LanguageTraits::CtorStyle::create_suffix,
 };
 
 static constexpr LanguageTraits rust_traits
@@ -326,6 +342,8 @@ static constexpr LanguageTraits rust_traits
     .removes_empty_parens = false,
     .supports_namespaces = true,
     .supports_classes = true,
+    .class_type_style = LanguageTraits::ClassTypeStyle::strip_prefix,
+    .ctor_style = LanguageTraits::CtorStyle::type_new,
 };
 
 static constexpr LanguageTraits typescript_traits
@@ -338,7 +356,7 @@ static constexpr LanguageTraits typescript_traits
     .self_reference = "this",
     .member_operator = ".",
     .scope_operator = ".",
-    .local_var_keyword = "let ",
+    .local_var_keyword = "const ",
     .line_comment = "// ",
     .indent_size = 2,
     .line_offset = 1,
@@ -363,6 +381,8 @@ static constexpr LanguageTraits typescript_traits
     .removes_empty_parens = false,
     .supports_namespaces = true,
     .supports_classes = true,
+    .class_type_style = LanguageTraits::ClassTypeStyle::identity,
+    .ctor_style = LanguageTraits::CtorStyle::create_prefix,
 };
 
 // clang-format on
@@ -518,6 +538,81 @@ void SetLanguageIndent(WriteCode* source, GenLang language)
     }
 
     source->SetTabToSpaces(GetLanguageIndentSize(language), GetLanguageIndentWithTabs(language));
+}
+
+std::string LanguageStrategy::ClassTypeName(std::string_view wx_class)
+{
+    std::string class_name(wx_class);
+    switch (m_traits.class_type_style)
+    {
+        case LanguageTraits::ClassTypeStyle::identity:
+            return class_name;
+
+        case LanguageTraits::ClassTypeStyle::strip_prefix:
+            if (class_name.starts_with("wx"))
+            {
+                return class_name.substr(2);
+            }
+            return class_name;
+
+        case LanguageTraits::ClassTypeStyle::lower_snake_t:
+            {
+                // Fortran derives the type from the whole class name with no separators
+                // (wxRichTextCtrl -> wxrichtextctrl_t), not from tokenized words.
+                std::string type_name = class_name;
+                std::transform(type_name.begin(), type_name.end(), type_name.begin(),
+                               [](unsigned char character)
+                               {
+                                   return static_cast<char>(std::tolower(character));
+                               });
+                return type_name + "_t";
+            }
+    }
+    return class_name;
+}
+
+std::string LanguageStrategy::ConstructorName(std::string_view wx_class)
+{
+    const std::string class_type = ClassTypeName(wx_class);
+    switch (m_traits.ctor_style)
+    {
+        case LanguageTraits::CtorStyle::none:
+            return {};
+
+        case LanguageTraits::CtorStyle::new_prefix:
+            return "New" + class_type;
+
+        case LanguageTraits::CtorStyle::create_prefix:
+            return "create" + class_type;
+
+        case LanguageTraits::CtorStyle::snake_class_create:
+            return MakeIdentifier(wx_class, m_traits.language) + "_create";
+
+        case LanguageTraits::CtorStyle::class_function:
+            // A `kwx*` pseudo class has no struct-style constructor; its module function is
+            // `<class>_Create` (kwxJulia/wx/kwxapp_gen.jl:3).
+            if (class_type.starts_with("kwx"))
+            {
+                return class_type + "_Create";
+            }
+            return class_type;
+
+        case LanguageTraits::CtorStyle::create_suffix:
+            return "Create";
+
+        case LanguageTraits::CtorStyle::type_new:
+            return class_type + "::new";
+    }
+    return {};
+}
+
+std::string LanguageStrategy::MethodCall(std::string_view receiver, std::string_view method)
+{
+    std::string call(receiver);
+    call += m_traits.member_operator;
+    call += method;
+    call += '(';
+    return call;
 }
 
 std::unique_ptr<LanguageStrategy> CreateLanguageStrategy(GenLang language)

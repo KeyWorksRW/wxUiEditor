@@ -15,6 +15,7 @@ public:
     auto CreateMockup(Node* node, wxObject* parent) -> wxObject* override;
 
     auto ConstructionCode(Code& code) -> bool override;
+    auto GetFfiHandledProps() const -> std::span<const GenEnum::PropName> override;
 
     auto GetIncludes(Node* node, std::set<std::string>& set_src, std::set<std::string>& set_hdr,
                      GenLang /* language */) -> bool override;

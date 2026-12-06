@@ -24,6 +24,27 @@ std::string LuaJITStrategy::MapClassName(std::string_view wx_class_name)
     return std::string(wx_class_name.substr(2));
 }
 
+// The LuaJIT module table is named after the wx class (kwxLuaJIT/wx/wxframe_gen.lua:22), a
+// constructor is the module's `Create` (:22), and a method is a colon method (:79
+// `function M:SetTitle(text)` called as `handle:SetTitle(...)`).
+std::string LuaJITStrategy::ClassTypeName(std::string_view wx_class)
+{
+    return LanguageStrategy::ClassTypeName(wx_class);
+}
+
+// Every kwxLuaJIT wrapper lives in the master module table as `wx_classes.wx<ClassName>` and its
+// factory is that table's `Create`, so a constructor is the module path plus `.Create`. The
+// default `Create` alone would lose the module table it is reached through.
+std::string LuaJITStrategy::ConstructorName(std::string_view wx_class)
+{
+    return "wx_classes." + ClassTypeName(wx_class) + ".Create";
+}
+
+std::string LuaJITStrategy::MethodCall(std::string_view receiver, std::string_view method)
+{
+    return LanguageStrategy::MethodCall(receiver, method);
+}
+
 void LuaJITStrategy::EmitPlatformBegin(Code& code, std::string_view platforms,
                                        std::string_view conditional)
 {

@@ -18,6 +18,7 @@ public:
     bool ConstructionCode(Code& code) override;
     bool SettingsCode(Code& code) override;
     bool AfterChildrenCode(Code& code) override;
+    auto GetFfiHandledProps() const -> std::span<const GenEnum::PropName> override;
 
     void AfterCreation(wxObject* wxobject, wxWindow* wxparent, Node* node,
                        bool is_preview) override;

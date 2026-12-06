@@ -8,6 +8,7 @@
 #include <wx/checkbox.h>  // wxCheckBox class interface
 
 #include "code.h"                        // Code -- Helper class for generating code
+#include "ffi_names.h"                   // GetGoParentRef
 #include "gen_common.h"                  // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"               // Common XRC generating functions
 #include "node.h"                        // Node class
@@ -58,6 +59,143 @@ bool CheckBoxGenerator::OnPropertyChange(wxObject* widget, Node* node, NodePrope
 
 bool CheckBoxGenerator::ConstructionCode(Code& code)
 {
+    if (code.is_fortran())
+    {
+        // enable_check = wx_check_box_create(form_window, wxID_ANY(), "Enable", -1, -1, -1, -1,
+        //     wxALIGN_RIGHT()) -- (wx_check_box.f90:28).
+        code.NodeName().Str(" = wx_check_box_create(").Str(GetFortranParentRef(code.node()));
+        code.Comma().Str(GetFortranIdExpression(code.node()));
+        code.Comma();
+        if (code.HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        GenFortranWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_julia())
+    {
+        // enable_check = wxCheckBox(frame, KwxFFI.ID_ANY(), "Enable", -1, -1, -1, -1,
+        //     KwxFFI.ALIGN_RIGHT())
+        code.AddAuto().NodeName().Str(" = wxCheckBox(").Str(GetJuliaParentRef(code.node())).Comma();
+        code.Str(GetJuliaIdExpression(code.node())).Comma();
+        if (code.HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        GenJuliaWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_luajit())
+    {
+        // local enableCheck = wx_classes.wxCheckBox.Create(frame, wx.ID_ANY, "Enable", -1, -1, -1,
+        //     -1, wx.ALIGN_RIGHT) (wxcheckbox_gen.lua:22).
+        code.AddAuto()
+            .NodeName()
+            .Str(" = wx_classes.wxCheckBox.Create(")
+            .Str(GetLuaJITParentRef(code.node()))
+            .Comma();
+        code.Str(GetLuaJITIdExpression(code.node())).Comma();
+        if (code.HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        GenLuaJITWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_go())
+    {
+        // enableCheck := wx.NewCheckBox(state.frame.Ptr(), wx.ID_ANY, "Enable", -1, -1, -1, -1,
+        //     wx.ALIGN_RIGHT)
+        code.NodeName()
+            .Str(" := ")
+            .Str(GetGoFactoryName("wxCheckBox"))
+            .Str("(")
+            .Str(GetGoParentRef(code.node()));
+        GenGoWindowIdArg(code);
+        code.Comma();
+        if (code.HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        GenGoWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_rust())
+    {
+        // let enable_check = CheckBox::new(&frame, "Enable");
+        code.Str("let ").NodeName();
+        code.Str(" = ").Str(GetRustFactoryName("wxCheckBox")).Str("::new(");
+        code.Str(GetRustParentRef(code.node())).Comma();
+        if (code.HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_typescript())
+    {
+        // const enableCheck = createWxCheckBox(frame.ptr, ID_ANY, createWxString("Enable").ptr,
+        //     -1, -1, -1, -1, ALIGN_RIGHT)!
+        code.Str("const ").NodeName();
+        code.Str(" = ")
+            .Str(GetTypeScriptFactoryName("wxCheckBox"))
+            .Str("(")
+            .Str(GetTypeScriptParentRef(code.node()))
+            .Str(", ");
+        if (code.HasValue(prop_id))
+        {
+            code.Add(prop_id);
+        }
+        else
+        {
+            code.Add("wxID_ANY");
+        }
+        code.Str(", createWxString(");
+        if (code.HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Str(").ptr");
+        GenTypeScriptWindowPosSizeStyleArgs(code, "0");
+        code.Str(")!").Str(code.get_traits().stmt_end);
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass();
     code.ValidParentName().Comma().as_string(prop_id).Comma().QuotedString(prop_label);
     code.PosSizeFlags(code::allow_scaling, true);
@@ -69,7 +207,35 @@ bool CheckBoxGenerator::SettingsCode(Code& code)
 {
     if (code.IsTrue(prop_checked))
     {
-        code.NodeName().Function("SetValue(").True().EndFunction();
+        if (code.is_julia())
+        {
+            // set_value!(enable_check, true) -- receiver first, void call carries `!`
+            // (wxcheckbox_gen.jl:56).
+            code.Str("set_value!(").NodeName().Str(", true").EndFunction();
+        }
+        else if (code.is_fortran())
+        {
+            // kwxFortran's wrapper takes an integer, not a logical:
+            // `call wx_check_box_set_value(enable_check, 1)` (wx_check_box.f90:89).
+            code.Str("call wx_check_box_set_value(").NodeName().Str(", 1").EndFunction();
+        }
+        else if (code.is_go())
+        {
+            // kwxGO's CheckBox.SetValue takes an int, not a bool (checkbox_gen.go:65).
+            code.NodeName().Function("SetValue(").itoa(1).EndFunction();
+        }
+        else if (code.is_luajit())
+        {
+            // kwxLuaJIT: CheckBox:SetValue(value) takes an int (wxcheckbox_gen.lua:52);
+            // `_H.from_bool` would also accept true, but the wrapper's C signature is `int`.
+            code.NodeName().Function("SetValue(").itoa(1).EndFunction();
+        }
+        else
+        {
+            // kwxRust's CheckBox.set_value and every other wrapper's SetValue take a bool
+            // (check_box.rs:94); Code::Function() reshapes the Rust member to snake_case.
+            code.NodeName().Function("SetValue(").True().EndFunction();
+        }
     }
     return true;
 }

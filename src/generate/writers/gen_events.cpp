@@ -4,7 +4,7 @@
 // Copyright: Copyright (c) 2020-2025 KeyWorks Software (Ralph Walden)
 // License:   Apache License -- see ../../LICENSE
 /////////////////////////////////////////////////////////////////////////////
-// CR: [11-03-2026]
+// CR: [12-05-2026]
 
 #include <algorithm>
 
@@ -19,6 +19,7 @@
 #include "code.h"                             // Code -- Helper class for generating code
 #include "common_strings.h"                   // Common strings used in code generation
 #include "file_codewriter.h"                  // FileCodeWriter -- Class to write code to disk
+#include "gen_menuitem.h"                     // MenuItemGenerator::ItemName
 #include "lambdas.h"  // Functions for formatting and storage of lambda events
 
 #include "wxue_namespace/wxue_string.h"         // wxue::string
@@ -205,6 +206,13 @@ void BaseGenerator::GenEvent(Code& code, NodeEvent* event, const std::string& cl
                     << event_code << ')';
                 return;
             }
+            else if (event->getNode()->is_Gen(gen_wxMenuItem))
+            {
+                // Must match the disambiguated local name used by MenuItemGenerator.
+                handler.Str(event_name).Str("(");
+                MenuItemGenerator::ItemName(handler, event->getNode());
+                handler.Str(".get_id, :") << event_code << ')';
+            }
             else
             {
                 handler.Str(event_name).Str("(").NodeName().Str(".get_id, :") << event_code << ')';
@@ -258,10 +266,16 @@ void BaseGenerator::GenEvent(Code& code, NodeEvent* event, const std::string& cl
             }
             else
             {
-                code.AddIfPython("id=")
-                    .NodeName(event->getNode())
-                    .Function("GetId()")
-                    .EndFunction();
+                code.AddIfPython("id=");
+                if (event->getNode()->is_Gen(gen_wxMenuItem))
+                {
+                    MenuItemGenerator::ItemName(code, event->getNode());
+                }
+                else
+                {
+                    code.NodeName(event->getNode());
+                }
+                code.Function("GetId()").EndFunction();
             }
         }
         else

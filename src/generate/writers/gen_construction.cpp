@@ -7,10 +7,13 @@
 // CR: [06-30-2026]
 
 #include "code.h"                // Code -- Helper class for generating code
+#include "ffi_names.h"           // GetLuaJITFormVar
 #include "gen_base.h"            // BaseCodeGenerator -- Generate Src and Hdr files for Base Class
 #include "gen_common.h"          // Common component functions
 #include "gen_ribbon_gallery.h"  // RibbonGalleryGenerator
+#include "kwx_evidence.h"        // ReportKwxEvidenceDiagnostic
 #include "language_traits.h"     // LanguageTraits, LanguageStrategy
+#include "mainapp.h"             // App -- get_CmdLineLog()
 #include "node.h"                // Node class
 #include "node_decl.h"           // NodeDeclaration class
 #include "project_handler.h"     // ProjectHandler class
@@ -254,7 +257,26 @@ void BaseCodeGenerator::GenConstruction(Node* node)
 
             gen_code.clear();
 
-            if (parent->is_Gen(gen_wxRibbonPanel))
+            if (m_language == GenLang::luajit)
+            {
+                // kwxLuaJIT attaches a form's sizer with Window:SetSizer(sizer, deleteOld) or
+                // Window:SetSizerAndFit(sizer, deleteOld) (wxwindow_gen.lua:1207/1211). The frame
+                // is the generated local, not a receiver-less call.
+                gen_code.Str(GetLuaJITFormVar(node->get_Form()));
+                if (parent->is_Type(type_frame_form) && parent->HasProp(prop_set_sizer_and_fit) &&
+                    !parent->as_bool(prop_set_sizer_and_fit))
+                {
+                    gen_code.Function("SetSizer(");
+                }
+                else
+                {
+                    gen_code.Function("SetSizerAndFit(");
+                }
+                gen_code.NodeName().Str(", true").EndFunction();
+                m_source->writeLine();
+                m_source->writeLine(gen_code.GetCode());
+            }
+            else if (parent->is_Gen(gen_wxRibbonPanel))
             {
                 gen_code.ParentName().Function("SetSizerAndFit(").NodeName().EndFunction();
             }
@@ -423,6 +445,17 @@ void BaseCodeGenerator::GenSettings(Node* node, bool within_brace)
         }
     }
 
+    // kwxFFI diagnostics. The per-generator gate (BaseGenerator::isLanguagePropSupported) owns
+    // which properties are supported; this loop only surfaces the gate's verdict at the point
+    // where the property would have been emitted, so quick.log names every dropped setting with
+    // its class, language and property instead of losing it silently.
+    if (m_language == GenLang::fortran || m_language == GenLang::go ||
+        m_language == GenLang::julia || m_language == GenLang::luajit ||
+        m_language == GenLang::rust || m_language == GenLang::typescript)
+    {
+        ReportUnsupportedFfiProperties(node, generator);
+    }
+
     if (node->get_PropPtr(prop_window_extra_style))
     {
         GenValidatorSettings(code);
@@ -437,6 +470,44 @@ void BaseCodeGenerator::GenSettings(Node* node, bool within_brace)
         {
             m_source->writeLine(code);
         }
+    }
+}
+
+void BaseCodeGenerator::ReportUnsupportedFfiProperties(Node* node, BaseGenerator* generator)
+{
+    for (const NodeProperty& prop: node->get_PropsVector())
+    {
+        if (!prop.HasValue())
+        {
+            continue;
+        }
+
+        const std::optional<wxue::string> message =
+            generator->isLanguagePropSupported(node, m_language, prop.get_name());
+        if (!message.has_value())
+        {
+            continue;
+        }
+
+        // Write the gate's message as a comment beside the code that was emitted, then count it so
+        // the end-of-run summary states how many properties were dropped.
+        Code comment(node, m_language);
+        comment.AddComment(message.value(), true);
+        m_source->writeLine(comment);
+
+        wxue::string full_message;
+        full_message << node->get_DeclName() << "." << prop.get_DeclName() << ": "
+                     << message.value();
+
+        // Record it in the command-line log as well, so the .log a headless run writes names
+        // every dropped property with its class and language.
+        if (wxGetApp().is_Generating())
+        {
+            wxue::string& log_msg = wxGetApp().get_CmdLineLog().emplace_back();
+            log_msg << full_message;
+        }
+
+        ReportKwxEvidenceDiagnostic(full_message);
     }
 }
 
@@ -478,6 +549,47 @@ bool BaseCodeGenerator::GenAfterChildren(Node* node, bool need_closing_brace)
         // Code for spacer's is handled by the component's GenConstruction() call
         if (parent->is_Sizer() && !node->is_Gen(gen_spacer))
         {
+            if (m_language == GenLang::go && !parent->is_Gen(gen_wxGridBagSizer))
+            {
+                GenGoSizerItem(m_source, node->get_Parent(), node, node->is_Sizer());
+                return true;
+            }
+
+            if (m_language == GenLang::typescript && !parent->is_Gen(gen_wxGridBagSizer) &&
+                !node->is_Gen(gen_spacer))
+            {
+                GenTypeScriptSizerItem(m_source, node->get_Parent(), node, node->is_Sizer());
+                return true;
+            }
+
+            if (m_language == GenLang::rust && !parent->is_Gen(gen_wxGridBagSizer) &&
+                !node->is_Gen(gen_spacer))
+            {
+                GenRustSizerItem(m_source, node->get_Parent(), node, node->is_Sizer());
+                return true;
+            }
+
+            if (m_language == GenLang::julia && !parent->is_Gen(gen_wxGridBagSizer) &&
+                !node->is_Gen(gen_spacer))
+            {
+                GenJuliaSizerItem(m_source, node->get_Parent(), node, node->is_Sizer());
+                return true;
+            }
+
+            if (m_language == GenLang::fortran && !parent->is_Gen(gen_wxGridBagSizer) &&
+                !node->is_Gen(gen_spacer))
+            {
+                GenFortranSizerItem(m_source, node->get_Parent(), node, node->is_Sizer());
+                return true;
+            }
+
+            if (m_language == GenLang::luajit && !parent->is_Gen(gen_wxGridBagSizer) &&
+                !node->is_Gen(gen_spacer))
+            {
+                GenLuaJITSizerItem(m_source, node->get_Parent(), node, node->is_Sizer());
+                return true;
+            }
+
             gen_code.clear();
 
             if (need_closing_brace)
@@ -542,6 +654,90 @@ void BaseCodeGenerator::GenParentSizer(Node* node, bool need_closing_brace)
 {
     const NodeDeclaration* declaration = node->get_NodeDeclaration();
     BaseGenerator* generator = declaration->get_Generator();
+
+    if (m_language == GenLang::go && !node->get_Parent()->is_Gen(gen_wxGridBagSizer))
+    {
+        if (!node->is_Gen(gen_spacer))
+        {
+            Code after(node, m_language);
+            if (generator->AfterChildrenCode(after))
+            {
+                m_source->writeLine(after);
+            }
+            GenGoSizerItem(m_source, node->get_Parent(), node, node->is_Sizer());
+        }
+        return;
+    }
+
+    if (m_language == GenLang::typescript && !node->get_Parent()->is_Gen(gen_wxGridBagSizer))
+    {
+        if (!node->is_Gen(gen_spacer))
+        {
+            Code after(node, m_language);
+            if (generator->AfterChildrenCode(after))
+            {
+                m_source->writeLine(after);
+            }
+            GenTypeScriptSizerItem(m_source, node->get_Parent(), node, node->is_Sizer());
+        }
+        return;
+    }
+
+    if (m_language == GenLang::rust && !node->get_Parent()->is_Gen(gen_wxGridBagSizer))
+    {
+        if (!node->is_Gen(gen_spacer))
+        {
+            Code after(node, m_language);
+            if (generator->AfterChildrenCode(after))
+            {
+                m_source->writeLine(after);
+            }
+            GenRustSizerItem(m_source, node->get_Parent(), node, node->is_Sizer());
+        }
+        return;
+    }
+
+    if (m_language == GenLang::julia && !node->get_Parent()->is_Gen(gen_wxGridBagSizer))
+    {
+        if (!node->is_Gen(gen_spacer))
+        {
+            Code after(node, m_language);
+            if (generator->AfterChildrenCode(after))
+            {
+                m_source->writeLine(after);
+            }
+            GenJuliaSizerItem(m_source, node->get_Parent(), node, node->is_Sizer());
+        }
+        return;
+    }
+
+    if (m_language == GenLang::fortran && !node->get_Parent()->is_Gen(gen_wxGridBagSizer))
+    {
+        if (!node->is_Gen(gen_spacer))
+        {
+            Code after(node, m_language);
+            if (generator->AfterChildrenCode(after))
+            {
+                m_source->writeLine(after);
+            }
+            GenFortranSizerItem(m_source, node->get_Parent(), node, node->is_Sizer());
+        }
+        return;
+    }
+
+    if (m_language == GenLang::luajit && !node->get_Parent()->is_Gen(gen_wxGridBagSizer))
+    {
+        if (!node->is_Gen(gen_spacer))
+        {
+            Code after(node, m_language);
+            if (generator->AfterChildrenCode(after))
+            {
+                m_source->writeLine(after);
+            }
+            GenLuaJITSizerItem(m_source, node->get_Parent(), node, node->is_Sizer());
+        }
+        return;
+    }
 
     Code code(node, m_language);
     if (generator->AfterChildrenCode(code))

@@ -168,14 +168,32 @@ void Code::AddFunctionWithOperatorJulia(wxue::string_view text)
 
 void Code::AddFunctionWithOperatorLua(wxue::string_view text)
 {
-    // LuaJIT uses : operator with snake_case: button:set_label(...)
-    *this << ':' << ConvertToSnakeCase(text);
+    // LuaJIT calls a module-table member with the colon operator: `frame:SetTitle(text)`
+    // (wxframe_gen.lua:79). Every one of the wrapper's 14,000-odd members is spelled in
+    // PascalCase, so the text is emitted unchanged — the project's function_case setting cannot
+    // be honoured here because no snake_case member exists to call.
+    *this << ':' << text;
 }
 
 void Code::AddFunctionWithOperatorTypeScript(wxue::string_view text)
 {
     // TypeScript uses .PascalCase method calls: button.SetLabel(...)
     *this << '.' << text;
+}
+
+void Code::AddFunctionWithOperatorRust(wxue::string_view text)
+{
+    // kwxRust methods are inherent snake_case members invoked with '.' (frame.rs:107
+    // `pub fn set_title`), so `button.SetLabel(` becomes `button.set_label(`. The caller's text
+    // carries the trailing '(' (or the whole `Name(args)` tail), which ConvertToSnakeCase() would
+    // drop, so only the identifier is converted and the remainder is appended unchanged.
+    const size_t paren_pos = text.find('(');
+    const wxue::string_view method = paren_pos == wxue::npos ? text : text.substr(0, paren_pos);
+    *this << '.' << ConvertToSnakeCase(method);
+    if (paren_pos != wxue::npos)
+    {
+        *this << text.substr(paren_pos);
+    }
 }
 
 Code& Code::Add(wxue::string_view text)
@@ -286,6 +304,12 @@ Code& Code::AddCombinedValues(wxue::string_view text)
             {
                 CheckLineLength(m_language_wxPrefix.size() + iter.size() - 2);
                 *this << m_language_wxPrefix << iter.substr(2);
+                if (is_julia())
+                {
+                    // Every kwxJulia constant is a zero-argument function in the KwxFFI
+                    // submodule, so each piece of a combined value is called.
+                    *this += "()";
+                }
             }
         }
         else
@@ -313,6 +337,12 @@ Code& Code::AddWxPrefixedConstant(wxue::string_view text)
     }
     CheckLineLength(m_language_wxPrefix.size() + text.size() - 2);
     *this << m_language_wxPrefix << text.substr(2);
+    if (is_julia())
+    {
+        // Every kwxJulia constant is a zero-argument function in the KwxFFI submodule
+        // (constants_gen.jl: `ID_ANY() = ...`), so the member is called, not referenced.
+        *this += "()";
+    }
     return *this;
 }
 
@@ -333,6 +363,14 @@ Code& Code::AddComment(std::string_view comment, bool force)
 Code& Code::AddAuto()
 {
     ASSERT(m_traits);
+    // LuaJIT has no module-level member mechanism: a generated form is one chunk whose only export
+    // is `M`, so every wrapper the form constructs is a local. A global would leak into the shared
+    // `_G` and collide with the same-named control of another generated form loaded beside it.
+    if (is_luajit() && !m_traits->local_var_keyword.empty())
+    {
+        *this += m_traits->local_var_keyword;
+        return *this;
+    }
     if (is_local_var() && !m_traits->local_var_keyword.empty())
     {
         *this += m_traits->local_var_keyword;

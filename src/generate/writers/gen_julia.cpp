@@ -14,8 +14,7 @@
 #include "base_generator.h"   // BaseGenerator -- Base widget generator class
 #include "code.h"             // Code -- Helper class for generating code
 #include "comment_blocks.h"   // Shared generated comment blocks
-#include "ffi_emit.h"         // EmitFfiFormBody, GetFfiFormInfo
-#include "ffi_ui.h"           // IsFfiUiLanguage
+#include "ffi_names.h"        // GetFfiFormInfo, GetJuliaFormVar
 #include "gen_common.h"       // Common component functions
 #include "image_gen.h"        // Functions for generating embedded images
 #include "image_handler.h"    // ImageHandler class
@@ -60,18 +59,14 @@ void JuliaCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_type,
         return;
     }
 
-    if (!IsFfiUiLanguage(m_language))
-    {
-        return;
-    }
-
     const FfiFormInfo info = GetFfiFormInfo(m_form_node, m_language);
     const std::string entry_name = "create_" + info.snake;
-    // The Julia idiomatic layer names its types after the wx class (`wxFrame`, `wxDialog`);
-    // `Frame`/`Dialog` are not defined by the port, and a return-type annotation is
-    // evaluated when the function is defined, so the generated file would not load with
-    // those names.
-    const std::string return_type = m_form_node->is_Gen(gen_wxDialog) ? "wxDialog" : "wxFrame";
+    // The Julia idiomatic layer names its types after the wx class (`wxFrame`, `wxDialog`).
+    // `Frame`/`Dialog` are not defined by the port, and a return-type annotation is evaluated when
+    // the function is defined, so the generated file would not load with those names.
+    const bool is_dialog = m_form_node->is_Gen(gen_wxDialog);
+    const std::string form_var = GetJuliaFormVar(m_form_node);
+    const std::string return_type = is_dialog ? "wxDialog" : "wxFrame";
 
     m_source->writeLine("using WxWidgets");
     if (!m_embedded_images.empty())
@@ -93,30 +88,12 @@ void JuliaCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_type,
         WriteImageConstruction(code);
     }
 
-    std::string declarations;
-    std::string handlers;
-    std::ignore =
-        EmitFfiFormBody(code, m_source, m_form_node, info, "frame", declarations, handlers);
+    GenConstruction(m_form_node);
 
     m_source->writeLine();
-    m_source->writeLine("return frame");
+    m_source->writeLine("return " + form_var);
     m_source->Unindent();
     m_source->writeLine("end");
 
-    if (!handlers.empty())
-    {
-        m_source->writeLine();
-        m_source->writeLine(handlers);
-    }
-
     m_source->ResetIndent();
-
-    if (wxString sourcemap; wxGetEnv("WXUE_FFI_SOURCEMAP", &sourcemap) && !sourcemap.empty())
-    {
-        auto [output_path, has_base_file] = Project.GetOutputPath(m_form_node, m_language);
-        if (has_base_file)
-        {
-            WriteFfiSourceMap(output_path.c_str());
-        }
-    }
 }

@@ -11,6 +11,9 @@
 #include <wx/statline.h>  // wxStaticLine class interface
 #include <wx/stattext.h>  // wxStaticText base header
 
+#include <array>  // std::to_array
+
+#include "ffi_names.h"                   // GetGoFormReceiver
 #include "gen_common.h"                  // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"               // Common XRC generating functions
 #include "mockup_parent.h"               // Top-level MockUp Parent window
@@ -213,6 +216,99 @@ wxMenu* MenuBarBase::MakeSubMenu(Node* menu_node)
 
 bool MenuBarGenerator::ConstructionCode(Code& code)
 {
+    if (code.is_fortran())
+    {
+        // menubar = wx_menu_bar_create(0) -- the kwxFortran factory takes the style
+        // (wx_menu_bar.f90:108). The menu tree is appended by AfterChildrenCode().
+        code.NodeName().Str(" = wx_menu_bar_create(");
+        if (code.HasValue(prop_style))
+        {
+            code.Add(prop_style);
+        }
+        else
+        {
+            code.Str("0");
+        }
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_rust())
+    {
+        // let menubar = MenuBar::new(); -- the wrapper's short constructor takes no style.
+        code.Str("let ").NodeName();
+        code.Str(" = ").Str(GetRustFactoryName("wxMenuBar")).Str("::new()");
+        code.Str(code.get_traits().stmt_end);
+        return true;
+    }
+
+    if (code.is_julia())
+    {
+        // menubar = wxMenuBar(0) -- the kwxJulia factory takes the style
+        // (wxmenubar_gen.jl:3). The menu tree is appended by AfterChildrenCode().
+        code.AddAuto().NodeName().Str(" = wxMenuBar(");
+        if (code.HasValue(prop_style))
+        {
+            code.Add(prop_style);
+        }
+        else
+        {
+            code.Str("0");
+        }
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_luajit())
+    {
+        // menubar = wx_classes.wxMenuBar.Create(0) -- the kwxLuaJIT module table factory takes
+        // the style (wxmenubar_gen.lua:22). The menu tree is appended by AfterChildrenCode().
+        code.Str("local ").NodeName().Str(" = wx_classes.wxMenuBar.Create(");
+        if (code.HasValue(prop_style))
+        {
+            code.Str(GetLuaJITFlagExpression(code.node(), code.node()->as_string(prop_style)));
+        }
+        else
+        {
+            code.Str("0");
+        }
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_go())
+    {
+        // kwxGO: menubar := wx.NewMenuBar(style). The menu tree is appended by AfterChildrenCode().
+        code.NodeName().Str(" := wx.NewMenuBar(");
+        if (code.HasValue(prop_style))
+        {
+            code.Add(prop_style);
+        }
+        else
+        {
+            code.Str("0");
+        }
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_typescript())
+    {
+        // const menubar = createWxMenuBar(0)!
+        code.Str("const ").NodeName();
+        code.Str(" = createWxMenuBar(");
+        if (code.HasValue(prop_style))
+        {
+            code.Add(prop_style);
+        }
+        else
+        {
+            code.Str("0");
+        }
+        code.Str(")!").Str(code.get_traits().stmt_end);
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass();
     if (code.HasValue(prop_style))
     {
@@ -225,8 +321,92 @@ bool MenuBarGenerator::ConstructionCode(Code& code)
 
 bool MenuBarGenerator::AfterChildrenCode(Code& code)
 {
+    if (code.is_fortran())
+    {
+        // call wx_frame_set_menu_bar(form_window, menubar) -- receiver first (wx_frame.f90:303).
+        code.Eol()
+            .Str("call wx_frame_set_menu_bar(")
+            .Str(GetFortranFormVar(code.node()->get_Form()))
+            .Comma()
+            .NodeName()
+            .EndFunction();
+        return true;
+    }
+
+    if (code.is_julia())
+    {
+        // set_menu_bar!(frame, menubar) -- the wrapper takes the frame first
+        // (wxframe_gen.jl:198).
+        code.Eol()
+            .Str("set_menu_bar!(")
+            .Str(GetJuliaFormVar(code.node()->get_Form()))
+            .Comma()
+            .NodeName()
+            .EndFunction();
+        return true;
+    }
+
+    if (code.is_go())
+    {
+        // state.frame.SetMenuBar(menubar.Ptr()) -- the wrapper method takes the native handle.
+        code.Eol()
+            .Str(GetGoFormReceiver(code.node()->get_Form()))
+            .Str(".SetMenuBar(")
+            .NodeName()
+            .Str(".Ptr()")
+            .EndFunction();
+        return true;
+    }
+
+    if (code.is_typescript())
+    {
+        // frame.SetMenuBar(menubar.ptr) -- the wrapper method takes the native handle.
+        code.Eol()
+            .Str(GetTypeScriptFormVar(code.node()->get_Form()))
+            .Str(".SetMenuBar(")
+            .NodeName()
+            .Str(".ptr")
+            .EndFunction();
+        return true;
+    }
+
+    if (code.is_rust())
+    {
+        // frame.set_menu_bar(&menubar); -- Frame::set_menu_bar takes &impl WxMenuBar
+        // (frame.rs:245).
+        code.Eol()
+            .Str(GetRustFormVar(code.node()->get_Form()))
+            .Str(".set_menu_bar(&")
+            .NodeName()
+            .Str(")")
+            .Str(code.get_traits().stmt_end);
+        return true;
+    }
+
+    if (code.is_luajit())
+    {
+        // frame:SetMenuBar(menubar) -- the wrapper takes the menu-bar wrapper and unwraps it
+        // itself (wxframe_gen.lua:161).
+        code.Eol()
+            .Str(GetLuaJITFormVar(code.node()->get_Form()))
+            .Function("SetMenuBar(")
+            .NodeName()
+            .EndFunction();
+        return true;
+    }
+
     code.Eol().FormFunction("SetMenuBar(").NodeName().EndFunction();
     return true;
+}
+
+// MenuBarGenerator::ConstructionCode() emits only the style (when set); the SetMenuBar() attach
+// happens in AfterChildrenCode(). A menu bar's labels live on its wxMenu children.
+auto MenuBarGenerator::GetFfiHandledProps() const -> std::span<const GenEnum::PropName>
+{
+    static constexpr auto handled = std::to_array<GenEnum::PropName>({
+        prop_style,
+    });
+    return handled;
 }
 
 bool MenuBarGenerator::GetIncludes(Node* node, std::set<std::string>& set_src,

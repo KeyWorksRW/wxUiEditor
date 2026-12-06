@@ -1,0 +1,2265 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "lang": "go",
+      "class": "wxFrame",
+      "roles": [
+        "ctor",
+        "set_min_size",
+        "center",
+        "bind",
+        "ptr"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-12"
+    },
+    {
+      "lang": "go",
+      "class": "wxTextCtrl",
+      "roles": [
+        "ctor",
+        "set_value",
+        "set_font",
+        "ptr"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-12"
+    },
+    {
+      "lang": "go",
+      "class": "wxDialog",
+      "roles": [
+        "ctor",
+        "set_sizer",
+        "center",
+        "bind",
+        "ptr"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-12"
+    },
+    {
+      "lang": "go",
+      "class": "wxBoxSizer",
+      "roles": [
+        "ctor",
+        "add_window",
+        "add_sizer",
+        "ptr"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-12"
+    },
+    {
+      "lang": "go",
+      "class": "wxSizerFlags",
+      "roles": [
+        "ctor",
+        "expand"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-12"
+    },
+    {
+      "lang": "go",
+      "class": "wxFont",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-12"
+    },
+    {
+      "lang": "go",
+      "class": "wxStaticBitmap",
+      "roles": [
+        "ctor",
+        "ptr"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-12"
+    },
+    {
+      "lang": "go",
+      "class": "wxBitmap",
+      "roles": [
+        "from_base64"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-12"
+    },
+    {
+      "lang": "go",
+      "class": "wxStdDialogButtonSizer",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-12"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxFrame",
+      "roles": [
+        "ctor",
+        "set_min_size",
+        "center",
+        "bind",
+        "ptr"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-12"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxTextCtrl",
+      "roles": [
+        "ctor",
+        "set_value",
+        "set_font",
+        "ptr"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-12"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxDialog",
+      "roles": [
+        "ctor",
+        "set_sizer",
+        "center",
+        "bind",
+        "ptr"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-12"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxBoxSizer",
+      "roles": [
+        "ctor",
+        "add_window",
+        "add_sizer",
+        "ptr"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-12"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxFont",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-12"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxStaticBitmap",
+      "roles": [
+        "ctor",
+        "ptr"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-12"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxBitmap",
+      "roles": [
+        "from_base64"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-12"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxStdDialogButtonSizer",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-12"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxFrame",
+      "roles": [
+        "ctor",
+        "set_min_size",
+        "center",
+        "bind",
+        "ptr"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxTextCtrl",
+      "roles": [
+        "ctor",
+        "set_value",
+        "set_font"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxDialog",
+      "roles": [
+        "ctor",
+        "set_sizer",
+        "center",
+        "ptr"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxBoxSizer",
+      "roles": [
+        "ctor",
+        "add_window",
+        "add_sizer"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxFont",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxStaticBitmap",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxBitmap",
+      "roles": [
+        "from_base64"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxStdDialogButtonSizer",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "julia",
+      "class": "wxFrame",
+      "roles": [
+        "ctor",
+        "set_min_size",
+        "center",
+        "bind"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "julia",
+      "class": "wxTextCtrl",
+      "roles": [
+        "ctor",
+        "set_value",
+        "set_font"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "julia",
+      "class": "wxDialog",
+      "roles": [
+        "ctor",
+        "set_sizer",
+        "center",
+        "bind"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "julia",
+      "class": "wxBoxSizer",
+      "roles": [
+        "ctor",
+        "add_window",
+        "add_sizer"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "julia",
+      "class": "wxFont",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "julia",
+      "class": "wxStaticBitmap",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "julia",
+      "class": "wxStdDialogButtonSizer",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "lua",
+      "class": "wxFrame",
+      "roles": [
+        "ctor",
+        "set_min_size",
+        "center",
+        "bind"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "lua",
+      "class": "wxTextCtrl",
+      "roles": [
+        "ctor",
+        "set_value",
+        "set_font",
+        "ptr"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "lua",
+      "class": "wxDialog",
+      "roles": [
+        "ctor",
+        "set_sizer",
+        "center",
+        "bind"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "lua",
+      "class": "wxBoxSizer",
+      "roles": [
+        "ctor",
+        "add_window",
+        "add_sizer",
+        "ptr"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "lua",
+      "class": "wxFont",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "lua",
+      "class": "wxStaticBitmap",
+      "roles": [
+        "ctor",
+        "ptr"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "lua",
+      "class": "wxBitmap",
+      "roles": [
+        "from_base64"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "lua",
+      "class": "wxStdDialogButtonSizer",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "rust",
+      "class": "wxFrame",
+      "roles": [
+        "ctor",
+        "set_min_size",
+        "center",
+        "bind"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "rust",
+      "class": "wxTextCtrl",
+      "roles": [
+        "ctor",
+        "set_value",
+        "set_font"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "rust",
+      "class": "wxDialog",
+      "roles": [
+        "ctor",
+        "set_sizer",
+        "center",
+        "bind"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "rust",
+      "class": "wxBoxSizer",
+      "roles": [
+        "ctor",
+        "add_window",
+        "add_sizer"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "rust",
+      "class": "wxFont",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "rust",
+      "class": "wxStaticBitmap",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "rust",
+      "class": "wxBitmap",
+      "roles": [
+        "from_base64"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "rust",
+      "class": "wxStdDialogButtonSizer",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "probe",
+      "evidence": "tests/quick_probe VERDICT PASS 2026-11-13"
+    },
+    {
+      "lang": "go",
+      "class": "wxFrame",
+      "roles": [
+        "ctor",
+        "bind",
+        "center",
+        "set_menubar",
+        "set_min_size"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_go_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/go_mainframe.go.map.json"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxFrame",
+      "roles": [
+        "ctor",
+        "bind",
+        "center",
+        "set_menubar",
+        "set_min_size"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_typescript_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/typescript_mainframe.ts.map.json"
+    },
+    {
+      "lang": "julia",
+      "class": "wxFrame",
+      "roles": [
+        "ctor",
+        "bind",
+        "center",
+        "set_menubar",
+        "set_min_size"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_julia_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/julia_mainframe.jl.map.json"
+    },
+    {
+      "lang": "lua",
+      "class": "wxFrame",
+      "roles": [
+        "ctor",
+        "bind",
+        "center",
+        "set_menubar",
+        "set_min_size"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_lua_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/lua_mainframe.lua.map.json"
+    },
+    {
+      "lang": "rust",
+      "class": "wxFrame",
+      "roles": [
+        "ctor",
+        "bind",
+        "center",
+        "set_menubar",
+        "set_min_size"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_rust_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/rust_mainframe.rs.map.json"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxFrame",
+      "roles": [
+        "ctor",
+        "center",
+        "set_menubar",
+        "set_min_size"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_fortran_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/fortran_mainframe.f90.map.json"
+    },
+    {
+      "lang": "go",
+      "class": "wxMenuBar",
+      "roles": [
+        "ctor",
+        "append"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_go_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/go_mainframe.go.map.json"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxMenuBar",
+      "roles": [
+        "ctor",
+        "append"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_typescript_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/typescript_mainframe.ts.map.json"
+    },
+    {
+      "lang": "julia",
+      "class": "wxMenuBar",
+      "roles": [
+        "ctor",
+        "append"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_julia_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/julia_mainframe.jl.map.json"
+    },
+    {
+      "lang": "lua",
+      "class": "wxMenuBar",
+      "roles": [
+        "ctor",
+        "append"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_lua_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/lua_mainframe.lua.map.json"
+    },
+    {
+      "lang": "rust",
+      "class": "wxMenuBar",
+      "roles": [
+        "ctor",
+        "append"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_rust_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/rust_mainframe.rs.map.json"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxMenuBar",
+      "roles": [
+        "ctor",
+        "append"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_fortran_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/fortran_mainframe.f90.map.json"
+    },
+    {
+      "lang": "go",
+      "class": "wxMenu",
+      "roles": [
+        "ctor",
+        "append_by_id"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_go_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/go_mainframe.go.map.json"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxMenu",
+      "roles": [
+        "ctor",
+        "append_by_id"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_typescript_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/typescript_mainframe.ts.map.json"
+    },
+    {
+      "lang": "julia",
+      "class": "wxMenu",
+      "roles": [
+        "ctor",
+        "append_by_id"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_julia_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/julia_mainframe.jl.map.json"
+    },
+    {
+      "lang": "lua",
+      "class": "wxMenu",
+      "roles": [
+        "ctor",
+        "append_by_id"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_lua_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/lua_mainframe.lua.map.json"
+    },
+    {
+      "lang": "rust",
+      "class": "wxMenu",
+      "roles": [
+        "ctor",
+        "append_by_id"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_rust_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/rust_mainframe.rs.map.json"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxMenu",
+      "roles": [
+        "ctor",
+        "append_by_id"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_fortran_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/fortran_mainframe.f90.map.json"
+    },
+    {
+      "lang": "go",
+      "class": "wxStatusBar",
+      "roles": [
+        "create_statusbar"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_go_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/go_mainframe.go.map.json; create_statusbar is called on the form (wxFrame); the status-bar node records the pair"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxStatusBar",
+      "roles": [
+        "create_statusbar"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_typescript_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/typescript_mainframe.ts.map.json; create_statusbar is called on the form (wxFrame); the status-bar node records the pair"
+    },
+    {
+      "lang": "julia",
+      "class": "wxStatusBar",
+      "roles": [
+        "create_statusbar"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_julia_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/julia_mainframe.jl.map.json; create_statusbar is called on the form (wxFrame); the status-bar node records the pair"
+    },
+    {
+      "lang": "lua",
+      "class": "wxStatusBar",
+      "roles": [
+        "create_statusbar"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_lua_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/lua_mainframe.lua.map.json; create_statusbar is called on the form (wxFrame); the status-bar node records the pair"
+    },
+    {
+      "lang": "rust",
+      "class": "wxStatusBar",
+      "roles": [
+        "create_statusbar"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_rust_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/rust_mainframe.rs.map.json; create_statusbar is called on the form (wxFrame); the status-bar node records the pair"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxStatusBar",
+      "roles": [
+        "create_statusbar"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_fortran_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/fortran_mainframe.f90.map.json; create_statusbar is called on the form (wxFrame); the status-bar node records the pair"
+    },
+    {
+      "lang": "go",
+      "class": "wxRichTextCtrl",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_go_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/go_mainframe.go.map.json"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxRichTextCtrl",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_typescript_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/typescript_mainframe.ts.map.json"
+    },
+    {
+      "lang": "julia",
+      "class": "wxRichTextCtrl",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_julia_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/julia_mainframe.jl.map.json"
+    },
+    {
+      "lang": "lua",
+      "class": "wxRichTextCtrl",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_lua_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/lua_mainframe.lua.map.json"
+    },
+    {
+      "lang": "rust",
+      "class": "wxRichTextCtrl",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_rust_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/rust_mainframe.rs.map.json"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxRichTextCtrl",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_fortran_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/fortran_mainframe.f90.map.json"
+    },
+    {
+      "lang": "go",
+      "class": "wxDialog",
+      "roles": [
+        "ctor",
+        "bind",
+        "center",
+        "set_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_go_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/go_dlg.go.map.json"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxDialog",
+      "roles": [
+        "ctor",
+        "bind",
+        "center",
+        "set_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_typescript_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/typescript_dlg.ts.map.json"
+    },
+    {
+      "lang": "julia",
+      "class": "wxDialog",
+      "roles": [
+        "ctor",
+        "bind",
+        "center",
+        "set_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_julia_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/julia_dlg.jl.map.json"
+    },
+    {
+      "lang": "lua",
+      "class": "wxDialog",
+      "roles": [
+        "ctor",
+        "bind",
+        "center",
+        "set_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_lua_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/lua_dlg.lua.map.json"
+    },
+    {
+      "lang": "rust",
+      "class": "wxDialog",
+      "roles": [
+        "ctor",
+        "bind",
+        "center",
+        "set_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_rust_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/rust_dlg.rs.map.json"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxDialog",
+      "roles": [
+        "ctor",
+        "center",
+        "set_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_fortran_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/fortran_dlg.f90.map.json"
+    },
+    {
+      "lang": "go",
+      "class": "wxBoxSizer",
+      "roles": [
+        "ctor",
+        "add_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_go_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/go_dlg.go.map.json"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxBoxSizer",
+      "roles": [
+        "ctor",
+        "add_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_typescript_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/typescript_dlg.ts.map.json"
+    },
+    {
+      "lang": "julia",
+      "class": "wxBoxSizer",
+      "roles": [
+        "ctor",
+        "add_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_julia_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/julia_dlg.jl.map.json"
+    },
+    {
+      "lang": "lua",
+      "class": "wxBoxSizer",
+      "roles": [
+        "ctor",
+        "add_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_lua_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/lua_dlg.lua.map.json"
+    },
+    {
+      "lang": "rust",
+      "class": "wxBoxSizer",
+      "roles": [
+        "ctor",
+        "add_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_rust_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/rust_dlg.rs.map.json"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxBoxSizer",
+      "roles": [
+        "ctor",
+        "add_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_fortran_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/fortran_dlg.f90.map.json"
+    },
+    {
+      "lang": "go",
+      "class": "wxStdDialogButtonSizer",
+      "roles": [
+        "create",
+        "flags"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_go_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/go_dlg.go.map.json"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxStdDialogButtonSizer",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_typescript_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/typescript_dlg.ts.map.json"
+    },
+    {
+      "lang": "julia",
+      "class": "wxStdDialogButtonSizer",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_julia_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/julia_dlg.jl.map.json"
+    },
+    {
+      "lang": "lua",
+      "class": "wxStdDialogButtonSizer",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_lua_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/lua_dlg.lua.map.json"
+    },
+    {
+      "lang": "rust",
+      "class": "wxStdDialogButtonSizer",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_rust_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/rust_dlg.rs.map.json"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxStdDialogButtonSizer",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-14 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_fortran_quick.log; pairs from the WXUE_FFI_SOURCEMAP=1 generation recorded at .private/logs/quick_pairs/fortran_dlg.f90.map.json"
+    },
+    {
+      "lang": "go",
+      "class": "wxStaticText",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_go_quick.log (children=7); generated kwxGO/tests/quick/quick_mainframe.go:33; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "go",
+      "class": "wxButton",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_go_quick.log (children=7); generated kwxGO/tests/quick/quick_mainframe.go:36; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "go",
+      "class": "wxCheckBox",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_go_quick.log (children=7); generated kwxGO/tests/quick/quick_mainframe.go:39; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "go",
+      "class": "wxGauge",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_go_quick.log (children=7); generated kwxGO/tests/quick/quick_mainframe.go:42; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "go",
+      "class": "wxSlider",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_go_quick.log (children=7); generated kwxGO/tests/quick/quick_mainframe.go:45; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "go",
+      "class": "wxFrame",
+      "roles": [
+        "set_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_go_quick.log (children=7); generated kwxGO/tests/quick/quick_mainframe.go:50; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxStaticText",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_fortran_quick.log (children=7); generated kwxFortran/tests/quick/quick_mainframe.f90:65; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxButton",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_fortran_quick.log (children=7); generated kwxFortran/tests/quick/quick_mainframe.f90:67; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxCheckBox",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_fortran_quick.log (children=7); generated kwxFortran/tests/quick/quick_mainframe.f90:69; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxGauge",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_fortran_quick.log (children=7); generated kwxFortran/tests/quick/quick_mainframe.f90:71; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxSlider",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_fortran_quick.log (children=7); generated kwxFortran/tests/quick/quick_mainframe.f90:73; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxFrame",
+      "roles": [
+        "set_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_fortran_quick.log (children=7); generated kwxFortran/tests/quick/quick_mainframe.f90:75; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "julia",
+      "class": "wxStaticText",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_julia_quick.log (children=7); generated kwxJulia/tests/quick/quick_mainframe.jl:22; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "julia",
+      "class": "wxButton",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_julia_quick.log (children=7); generated kwxJulia/tests/quick/quick_mainframe.jl:24; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "julia",
+      "class": "wxCheckBox",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_julia_quick.log (children=7); generated kwxJulia/tests/quick/quick_mainframe.jl:26; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "julia",
+      "class": "wxGauge",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_julia_quick.log (children=7); generated kwxJulia/tests/quick/quick_mainframe.jl:28; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "julia",
+      "class": "wxSlider",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_julia_quick.log (children=7); generated kwxJulia/tests/quick/quick_mainframe.jl:30; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "julia",
+      "class": "wxFrame",
+      "roles": [
+        "set_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_julia_quick.log (children=7); generated kwxJulia/tests/quick/quick_mainframe.jl:32; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "lua",
+      "class": "wxStaticText",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_luajit_quick.log (children=7); generated kwxLuaJIT/tests/quick/quick_mainframe.lua:33; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "lua",
+      "class": "wxButton",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_luajit_quick.log (children=7); generated kwxLuaJIT/tests/quick/quick_mainframe.lua:35; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "lua",
+      "class": "wxCheckBox",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_luajit_quick.log (children=7); generated kwxLuaJIT/tests/quick/quick_mainframe.lua:37; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "lua",
+      "class": "wxGauge",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_luajit_quick.log (children=7); generated kwxLuaJIT/tests/quick/quick_mainframe.lua:39; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "lua",
+      "class": "wxSlider",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_luajit_quick.log (children=7); generated kwxLuaJIT/tests/quick/quick_mainframe.lua:41; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "lua",
+      "class": "wxFrame",
+      "roles": [
+        "set_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_luajit_quick.log (children=7); generated kwxLuaJIT/tests/quick/quick_mainframe.lua:43; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "rust",
+      "class": "wxStaticText",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_rust_quick.log (children=7); generated kwxRust/tests/quick/quick_mainframe.rs:48; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "rust",
+      "class": "wxButton",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_rust_quick.log (children=7); generated kwxRust/tests/quick/quick_mainframe.rs:50; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "rust",
+      "class": "wxCheckBox",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_rust_quick.log (children=7); generated kwxRust/tests/quick/quick_mainframe.rs:52; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "rust",
+      "class": "wxGauge",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_rust_quick.log (children=7); generated kwxRust/tests/quick/quick_mainframe.rs:54; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "rust",
+      "class": "wxSlider",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_rust_quick.log (children=7); generated kwxRust/tests/quick/quick_mainframe.rs:56; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "rust",
+      "class": "wxFrame",
+      "roles": [
+        "set_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_rust_quick.log (children=7); generated kwxRust/tests/quick/quick_mainframe.rs:60; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxStaticText",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_typescript_quick.log (children=7); generated kwxTypeScript/tests/quick/quick_mainframe.ts:47; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxButton",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_typescript_quick.log (children=7); generated kwxTypeScript/tests/quick/quick_mainframe.ts:49; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxCheckBox",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_typescript_quick.log (children=7); generated kwxTypeScript/tests/quick/quick_mainframe.ts:51; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxGauge",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_typescript_quick.log (children=7); generated kwxTypeScript/tests/quick/quick_mainframe.ts:53; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxSlider",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_typescript_quick.log (children=7); generated kwxTypeScript/tests/quick/quick_mainframe.ts:55; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxFrame",
+      "roles": [
+        "set_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_all -Target quick 2026-11-26 VERDICT ALL PASS (6/6); A8/A9/A10 PASS in .private/logs/verify_typescript_quick.log (children=7); generated kwxTypeScript/tests/quick/quick_mainframe.ts:59; generator sha256 eff89bdcffd11e0942d6ed17b1eed1060dc44f645f3973839acf1ff9229ff3be"
+    },
+    {
+      "lang": "go",
+      "class": "wxFrame",
+      "roles": [
+        "ctor",
+        "set_menubar",
+        "create_statusbar",
+        "set_min_size",
+        "center",
+        "set_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang go quick 2026-12-05 VERDICT PASS (generation=0 build=0 drive=0); A1/A2/A8/A9/A10 PASS in .private/logs/verify_go_quick.log; generated kwxGO/tests/quick/quick_mainframe.go by the per-generator GenConstruction path"
+    },
+    {
+      "lang": "go",
+      "class": "wxDialog",
+      "roles": [
+        "ctor",
+        "create_std_button_sizer",
+        "set_sizer",
+        "center"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang go quick 2026-12-05 VERDICT PASS (generation=0 build=0 drive=0); A3/A5/A6/A7 PASS in .private/logs/verify_go_quick.log; generated kwxGO/tests/quick/quick_dlg.go by the per-generator GenConstruction path"
+    },
+    {
+      "lang": "go",
+      "class": "wxMenuBar",
+      "roles": [
+        "ctor",
+        "append"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang go quick 2026-12-05 VERDICT PASS (generation=0 build=0 drive=0); A8 menubar PASS in .private/logs/verify_go_quick.log"
+    },
+    {
+      "lang": "go",
+      "class": "wxMenu",
+      "roles": [
+        "ctor",
+        "append_by_id"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang go quick 2026-12-05 VERDICT PASS (generation=0 build=0 drive=0); A8 menubar PASS in .private/logs/verify_go_quick.log"
+    },
+    {
+      "lang": "go",
+      "class": "wxBoxSizer",
+      "roles": [
+        "ctor",
+        "add_window",
+        "add_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang go quick 2026-12-05 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (children=7) and A5 std-buttons PASS in .private/logs/verify_go_quick.log"
+    },
+    {
+      "lang": "go",
+      "class": "wxSizerFlags",
+      "roles": [
+        "ctor",
+        "expand",
+        "border"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang go quick 2026-12-05 VERDICT PASS (generation=0 build=0 drive=0); A2/A10 PASS in .private/logs/verify_go_quick.log"
+    },
+    {
+      "lang": "go",
+      "class": "wxStaticText",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang go quick 2026-12-05 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (Static text=\"Delta controls\") in .private/logs/verify_go_quick.log"
+    },
+    {
+      "lang": "go",
+      "class": "wxButton",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang go quick 2026-12-05 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (Button text=\"Apply\") in .private/logs/verify_go_quick.log"
+    },
+    {
+      "lang": "go",
+      "class": "wxCheckBox",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang go quick 2026-12-05 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (Button text=\"Enable\", id=-31989) in .private/logs/verify_go_quick.log"
+    },
+    {
+      "lang": "go",
+      "class": "wxGauge",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang go quick 2026-12-05 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (msctls_progress32) in .private/logs/verify_go_quick.log"
+    },
+    {
+      "lang": "go",
+      "class": "wxSlider",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang go quick 2026-12-05 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (msctls_trackbar32) in .private/logs/verify_go_quick.log"
+    },
+    {
+      "lang": "go",
+      "class": "wxRichTextCtrl",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang go quick 2026-12-05 VERDICT PASS (generation=0 build=0 drive=0); A10 richtext PASS (class=wxWindow size=356x14) in .private/logs/verify_go_quick.log"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxFrame",
+      "roles": [
+        "ctor",
+        "set_menubar",
+        "create_statusbar",
+        "set_min_size",
+        "center",
+        "set_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang typescript quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A1 frame-window, A8 menubar and A9 statusbar PASS in .private/logs/verify_typescript_quick.log; generated kwxTypeScript/tests/quick/quick_mainframe.ts by the per-generator GenConstruction path"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxDialog",
+      "roles": [
+        "ctor",
+        "create_std_button_sizer",
+        "set_sizer",
+        "center",
+        "bind"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang typescript quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A3 dialog-window, A5 std-buttons and A6 idok-closes PASS in .private/logs/verify_typescript_quick.log; generated kwxTypeScript/tests/quick/quick_dlg.ts by the per-generator GenConstruction path"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxMenuBar",
+      "roles": [
+        "ctor",
+        "append"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang typescript quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A8 menubar PASS (count=2 label=\"&File\") in .private/logs/verify_typescript_quick.log"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxMenu",
+      "roles": [
+        "ctor",
+        "append_by_id"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang typescript quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A8 menubar PASS (count=2 label=\"&File\") in .private/logs/verify_typescript_quick.log"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxBoxSizer",
+      "roles": [
+        "ctor",
+        "add_window",
+        "add_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang typescript quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (children=7) and A5 std-buttons PASS in .private/logs/verify_typescript_quick.log"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxStaticText",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang typescript quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (Static text=\"Delta controls\") in .private/logs/verify_typescript_quick.log"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxButton",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang typescript quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (Button text=\"Apply\") in .private/logs/verify_typescript_quick.log"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxCheckBox",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang typescript quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (Button text=\"Enable\", id=-31989) in .private/logs/verify_typescript_quick.log"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxGauge",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang typescript quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (msctls_progress32) in .private/logs/verify_typescript_quick.log"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxSlider",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang typescript quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (msctls_trackbar32) in .private/logs/verify_typescript_quick.log"
+    },
+    {
+      "lang": "typescript",
+      "class": "wxRichTextCtrl",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang typescript quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A10 richtext PASS (class=wxWindow size=357x24) in .private/logs/verify_typescript_quick.log"
+    },
+    {
+      "lang": "rust",
+      "class": "wxFrame",
+      "roles": [
+        "ctor",
+        "set_menubar",
+        "create_statusbar",
+        "set_min_size",
+        "center",
+        "set_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang rust quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A1 frame-window, A8 menubar and A9 statusbar PASS in .private/logs/verify_rust_quick.log; generated kwxRust/tests/quick/quick_mainframe.rs by the per-generator GenConstruction path; ctor is Frame::new(&NO_PARENT, title) for a size-less form and Frame::new_full(&NO_PARENT, id, title, Rect, style) when a size is declared (src/frame.rs:154/161)"
+    },
+    {
+      "lang": "rust",
+      "class": "wxDialog",
+      "roles": [
+        "ctor",
+        "create_std_button_sizer",
+        "set_sizer",
+        "center",
+        "bind"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang rust quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A3 dialog-window, A5 std-buttons and A6 idok-closes PASS in .private/logs/verify_rust_quick.log; generated kwxRust/tests/quick/quick_dlg.rs by the per-generator GenConstruction path"
+    },
+    {
+      "lang": "rust",
+      "class": "wxMenuBar",
+      "roles": [
+        "ctor",
+        "append"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang rust quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A8 menubar PASS (count=2 label=\"&File\") in .private/logs/verify_rust_quick.log"
+    },
+    {
+      "lang": "rust",
+      "class": "wxMenu",
+      "roles": [
+        "ctor",
+        "append_by_id"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang rust quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A8 menubar PASS (count=2 label=\"&File\") in .private/logs/verify_rust_quick.log"
+    },
+    {
+      "lang": "rust",
+      "class": "wxBoxSizer",
+      "roles": [
+        "ctor",
+        "add_window",
+        "add_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang rust quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (children=7) and A5 std-buttons PASS in .private/logs/verify_rust_quick.log"
+    },
+    {
+      "lang": "rust",
+      "class": "wxStaticText",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang rust quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (Static text=\"Delta controls\") in .private/logs/verify_rust_quick.log"
+    },
+    {
+      "lang": "rust",
+      "class": "wxButton",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang rust quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (Button text=\"Apply\") in .private/logs/verify_rust_quick.log"
+    },
+    {
+      "lang": "rust",
+      "class": "wxCheckBox",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang rust quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (Button text=\"Enable\", id=-31989) in .private/logs/verify_rust_quick.log"
+    },
+    {
+      "lang": "rust",
+      "class": "wxGauge",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang rust quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (msctls_progress32) in .private/logs/verify_rust_quick.log"
+    },
+    {
+      "lang": "rust",
+      "class": "wxSlider",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang rust quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (msctls_trackbar32) in .private/logs/verify_rust_quick.log"
+    },
+    {
+      "lang": "rust",
+      "class": "wxRichTextCtrl",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang rust quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A10 richtext PASS (class=wxWindow size=387x60) in .private/logs/verify_rust_quick.log"
+    },
+    {
+      "lang": "julia",
+      "class": "wxFrame",
+      "roles": [
+        "ctor",
+        "set_menubar",
+        "create_statusbar",
+        "set_min_size",
+        "center",
+        "set_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang julia quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A1 frame-window, A7 wm-close-exits and A2 frame-textctrl PASS in .private/logs/verify_julia_quick.log; generated kwxJulia/tests/quick/quick_mainframe.jl by the per-generator GenConstruction path (frame = wxFrame(parent, KwxFFI.ID_ANY(), title, -1, -1, -1, -1, KwxFFI.DEFAULT_FRAME_STYLE()) at line 13, set_sizer_and_fit! at line 57). The drive's static pair line names (wxFrame, bind) for every lane but kwxFortran by repo constant, not by emission: this form emits no wx_connect!, so bind is deliberately not claimed here"
+    },
+    {
+      "lang": "julia",
+      "class": "wxMenuBar",
+      "roles": [
+        "ctor",
+        "append"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang julia quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A8 menubar PASS (count=2 label=\"&File\") in .private/logs/verify_julia_quick.log; generated kwxJulia/tests/quick/quick_mainframe.jl:18 menubar = wxMenuBar(0), :22 append(menubar, menu, \"&File\")"
+    },
+    {
+      "lang": "julia",
+      "class": "wxMenu",
+      "roles": [
+        "ctor",
+        "append_by_id"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang julia quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A8 menubar PASS (count=2 label=\"&File\") in .private/logs/verify_julia_quick.log; generated kwxJulia/tests/quick/quick_mainframe.jl:20 menu = wxMenu(\"&File\", 0), :21 append_by_id!(menu, KwxFFI.ID_EXIT())"
+    },
+    {
+      "lang": "julia",
+      "class": "wxStatusBar",
+      "roles": [
+        "create_statusbar"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang julia quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A9 statusbar PASS (children=7 classes=msctls_statusbar32,...) in .private/logs/verify_julia_quick.log; generated kwxJulia/tests/quick/quick_mainframe.jl:30 create_status_bar(frame, 1, KwxFFI.STB_DEFAULT_STYLE(), KwxFFI.ID_ANY())"
+    },
+    {
+      "lang": "julia",
+      "class": "wxBoxSizer",
+      "roles": [
+        "ctor",
+        "add_window",
+        "add_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang julia quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (children=7) and A5 std-buttons PASS in .private/logs/verify_julia_quick.log; generated kwxJulia/tests/quick/quick_mainframe.jl:32 local deltaSizer = wxBoxSizer(KwxFFI.VERTICAL()) with add_window! at 35/38/43/46/50/57 and quick_dlg.jl:19 add_sizer!(box_sizer, stdBtn, ...)"
+    },
+    {
+      "lang": "julia",
+      "class": "wxStaticText",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang julia quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (class=Static text=\"Delta controls\") in .private/logs/verify_julia_quick.log; generated kwxJulia/tests/quick/quick_mainframe.jl:34"
+    },
+    {
+      "lang": "julia",
+      "class": "wxButton",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang julia quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (class=Button text=\"Apply\") in .private/logs/verify_julia_quick.log; generated kwxJulia/tests/quick/quick_mainframe.jl:37"
+    },
+    {
+      "lang": "julia",
+      "class": "wxCheckBox",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang julia quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (class=Button text=\"Enable\", id=-31989) in .private/logs/verify_julia_quick.log; generated kwxJulia/tests/quick/quick_mainframe.jl:40"
+    },
+    {
+      "lang": "julia",
+      "class": "wxGauge",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang julia quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (class=msctls_progress32) in .private/logs/verify_julia_quick.log; generated kwxJulia/tests/quick/quick_mainframe.jl:45"
+    },
+    {
+      "lang": "julia",
+      "class": "wxSlider",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang julia quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (class=msctls_trackbar32) in .private/logs/verify_julia_quick.log; generated kwxJulia/tests/quick/quick_mainframe.jl:49"
+    },
+    {
+      "lang": "julia",
+      "class": "wxRichTextCtrl",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang julia quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A10 richtext PASS (class=wxWindow size=396x246) in .private/logs/verify_julia_quick.log; generated kwxJulia/tests/quick/quick_mainframe.jl:53"
+    },
+    {
+      "lang": "julia",
+      "class": "wxDialog",
+      "roles": [
+        "ctor",
+        "create_std_button_sizer",
+        "set_sizer",
+        "center"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang julia quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A3 dialog-window, A5 std-buttons and A6 idok-closes PASS in .private/logs/verify_julia_quick.log; generated kwxJulia/tests/quick/quick_dlg.jl:13 (dialog = wxDialog(parent, KwxFFI.ID_ANY(), ...)), :19 create_std_dialog_button_sizer(dialog, KwxFFI.OK() | KwxFFI.CANCEL()), :22 set_sizer!(dialog, box_sizer, true). The drive's static pair line names (wxDialog, bind) by repo constant; this form emits no wx_connect!, so bind is not claimed"
+    },
+    {
+      "lang": "julia",
+      "class": "wxStdDialogButtonSizer",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang julia quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A5 std-buttons PASS (idok=True idcancel=True) and A6 idok-closes PASS in .private/logs/verify_julia_quick.log; generated kwxJulia/tests/quick/quick_dlg.jl:19 create_std_dialog_button_sizer(dialog, KwxFFI.OK() | KwxFFI.CANCEL())"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxFrame",
+      "roles": [
+        "ctor",
+        "set_menubar",
+        "create_statusbar",
+        "set_min_size",
+        "center",
+        "set_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang fortran quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A1 frame-window, A7 wm-close-exits and A2 frame-textctrl PASS in .private/logs/verify_fortran_quick.log; generated kwxFortran/tests/quick/quick_mainframe.f90:50 form_window = wx_frame_create(parent_window, wxID_ANY(), ..., wxDEFAULT_FRAME_STYLE()), :51 call wx_top_level_window_set_min_size(form_window, 500, 300), :59 call wx_frame_set_menu_bar(form_window, menubar), :60 statusBar = wx_frame_create_status_bar(...), :78 call wx_window_set_sizer_and_fit(form_window, deltaSizer, .true.), :79 call wx_window_center(form_window, wxBOTH()). The drive's static pair line names (wxFrame, bind) for every lane but kwxFortran by repo constant, not by emission: this form emits no wx_connect, so bind is deliberately not claimed here"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxMenuBar",
+      "roles": [
+        "ctor",
+        "append"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang fortran quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A8 menubar PASS (count=2 label=\"&File\") in .private/logs/verify_fortran_quick.log; generated kwxFortran/tests/quick/quick_mainframe.f90:52 menubar = wx_menu_bar_create(0), :55 menu_index = wx_menu_bar_append(menubar, menu, \"&File\")"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxMenu",
+      "roles": [
+        "ctor",
+        "append_by_id"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang fortran quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A8 menubar PASS (count=2) in .private/logs/verify_fortran_quick.log; generated kwxFortran/tests/quick/quick_mainframe.f90:53 menu = wx_menu_create(\"&File\", 0), :54 call wx_menu_append_by_id(menu, wxID_EXIT())"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxStatusBar",
+      "roles": [
+        "create_statusbar"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang fortran quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A9 statusbar PASS (children=7 classes=...,msctls_statusbar32) in .private/logs/verify_fortran_quick.log; generated kwxFortran/tests/quick/quick_mainframe.f90:60 statusBar = wx_frame_create_status_bar(form_window, 1, wxSTB_DEFAULT_STYLE(), wxID_ANY())"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxBoxSizer",
+      "roles": [
+        "ctor",
+        "add_window",
+        "add_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang fortran quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (children=7) and A5 std-buttons PASS in .private/logs/verify_fortran_quick.log; generated kwxFortran/tests/quick/quick_mainframe.f90:61 deltaSizer = wx_box_sizer_create(wxVERTICAL()) with call wx_sizer_add_window at 63/65/68/71/74/77, and quick_dlg.f90:35 call wx_sizer_add_sizer(box_sizer, stdBtn, ...)"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxStaticText",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang fortran quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (class=Static text=\"Delta controls\") in .private/logs/verify_fortran_quick.log; generated kwxFortran/tests/quick/quick_mainframe.f90:62"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxButton",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang fortran quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (class=Button text=\"Apply\") in .private/logs/verify_fortran_quick.log; generated kwxFortran/tests/quick/quick_mainframe.f90:64"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxCheckBox",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang fortran quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (class=Button text=\"Enable\") in .private/logs/verify_fortran_quick.log; generated kwxFortran/tests/quick/quick_mainframe.f90:66"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxGauge",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang fortran quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (class=msctls_progress32) in .private/logs/verify_fortran_quick.log; generated kwxFortran/tests/quick/quick_mainframe.f90:69"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxSlider",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang fortran quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A2 frame-textctrl PASS (class=msctls_trackbar32) in .private/logs/verify_fortran_quick.log; generated kwxFortran/tests/quick/quick_mainframe.f90:72"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxRichTextCtrl",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang fortran quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A10 richtext PASS (class=wxWindow size=382x72) in .private/logs/verify_fortran_quick.log; generated kwxFortran/tests/quick/quick_mainframe.f90:75"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxDialog",
+      "roles": [
+        "ctor",
+        "create_std_button_sizer",
+        "set_sizer",
+        "center"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang fortran quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A3 dialog-window, A5 std-buttons and A6 idok-closes PASS in .private/logs/verify_fortran_quick.log; generated kwxFortran/tests/quick/quick_dlg.f90:31 form_window = wx_dialog_create(parent_window, wxID_ANY(), ...), :34 stdBtn = wx_dialog_create_std_dialog_button_sizer(form_window, int(ior(wxOK(), wxCANCEL()), kind=c_long)), :36 call wx_window_set_sizer(form_window, box_sizer, .true.), :37 call wx_window_center(form_window, wxVERTICAL()). The drive's static pair line names (wxDialog, bind) by repo constant; this form emits no wx_connect, so bind is not claimed"
+    },
+    {
+      "lang": "fortran",
+      "class": "wxStdDialogButtonSizer",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang fortran quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); A5 std-buttons PASS (idok=True idcancel=True) and A6 idok-closes PASS in .private/logs/verify_fortran_quick.log; generated kwxFortran/tests/quick/quick_dlg.f90:34 wx_dialog_create_std_dialog_button_sizer(form_window, int(ior(wxOK(), wxCANCEL()), kind=c_long))"
+    },
+    {
+      "lang": "lua",
+      "class": "wxFrame",
+      "roles": [
+        "ctor",
+        "set_menubar",
+        "create_statusbar",
+        "set_min_size",
+        "center",
+        "set_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang luajit quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); VERDICT ALL PASS (6/6) in .private/logs/verify_all_quick.log and .private/logs/verify_luajit_quick.log; A1 frame-window, A7 wm-close-exits and A2 frame-textctrl PASS; generated kwxLuaJIT/tests/quick/quick_mainframe.lua:17 local frame = wx_classes.wxFrame.Create(parent, wx.ID_ANY, title, -1, -1, -1, -1, wx.DEFAULT_FRAME_STYLE), :19 frame:SetMinSize(500, 300), :31 frame:SetMenuBar(menubar), :33 local statusBar = frame:CreateStatusBar(1, wx.STB_DEFAULT_STYLE, wx.ID_ANY), :58 frame:SetSizerAndFit(deltaSizer, true), :59 frame:Center(wx.BOTH). The drive's static pair line names (wxFrame, bind) for every lane but kwxFortran by repo constant, not by emission: this form emits no Connect, so bind is deliberately not claimed"
+    },
+    {
+      "lang": "lua",
+      "class": "wxMenuBar",
+      "roles": [
+        "ctor",
+        "append"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang luajit quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); VERDICT ALL PASS (6/6) in .private/logs/verify_all_quick.log and .private/logs/verify_luajit_quick.log; A8 menubar PASS (handle=valid count=2 label=\"&File\"); generated kwxLuaJIT/tests/quick/quick_mainframe.lua:21 local menubar = wx_classes.wxMenuBar.Create(0), :25 menubar:Append(menu, \"&File\")"
+    },
+    {
+      "lang": "lua",
+      "class": "wxMenu",
+      "roles": [
+        "ctor",
+        "append_by_id"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang luajit quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); VERDICT ALL PASS (6/6) in .private/logs/verify_all_quick.log and .private/logs/verify_luajit_quick.log; A8 menubar PASS (count=2 label=\"&File\"); generated kwxLuaJIT/tests/quick/quick_mainframe.lua:23 local menu = wx_classes.wxMenu.Create(\"&File\", 0), :24 menu:AppendById(wx.ID_EXIT)"
+    },
+    {
+      "lang": "lua",
+      "class": "wxStatusBar",
+      "roles": [
+        "create_statusbar"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang luajit quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); VERDICT ALL PASS (6/6) in .private/logs/verify_all_quick.log and .private/logs/verify_luajit_quick.log; A9 statusbar PASS (children=7 classes=msctls_statusbar32,...); generated kwxLuaJIT/tests/quick/quick_mainframe.lua:33 local statusBar = frame:CreateStatusBar(1, wx.STB_DEFAULT_STYLE, wx.ID_ANY)"
+    },
+    {
+      "lang": "lua",
+      "class": "wxBoxSizer",
+      "roles": [
+        "ctor",
+        "add_window",
+        "add_sizer"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang luajit quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); VERDICT ALL PASS (6/6) in .private/logs/verify_all_quick.log and .private/logs/verify_luajit_quick.log; A2 frame-textctrl PASS (children=7) and A5 std-buttons PASS; generated kwxLuaJIT/tests/quick/quick_mainframe.lua:35 local deltaSizer = wx_classes.wxBoxSizer.Create(wx.VERTICAL) with AddWindow at 38/41/45/49/53/57, and quick_dlg.lua:23 box_sizer:AddSizer(stdBtn, 0, wx.EXPAND + wx.ALL, 5, nil)"
+    },
+    {
+      "lang": "lua",
+      "class": "wxStaticText",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang luajit quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); VERDICT ALL PASS (6/6) in .private/logs/verify_all_quick.log and .private/logs/verify_luajit_quick.log; A2 frame-textctrl PASS (class=Static text=\"Delta controls\"); generated kwxLuaJIT/tests/quick/quick_mainframe.lua:37"
+    },
+    {
+      "lang": "lua",
+      "class": "wxButton",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang luajit quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); VERDICT ALL PASS (6/6) in .private/logs/verify_all_quick.log and .private/logs/verify_luajit_quick.log; A2 frame-textctrl PASS (class=Button text=\"Apply\"); generated kwxLuaJIT/tests/quick/quick_mainframe.lua:40"
+    },
+    {
+      "lang": "lua",
+      "class": "wxCheckBox",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang luajit quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); VERDICT ALL PASS (6/6) in .private/logs/verify_all_quick.log and .private/logs/verify_luajit_quick.log; A2 frame-textctrl PASS (class=Button text=\"Enable\" id=-31989); generated kwxLuaJIT/tests/quick/quick_mainframe.lua:43"
+    },
+    {
+      "lang": "lua",
+      "class": "wxGauge",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang luajit quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); VERDICT ALL PASS (6/6) in .private/logs/verify_all_quick.log and .private/logs/verify_luajit_quick.log; A2 frame-textctrl PASS (class=msctls_progress32); generated kwxLuaJIT/tests/quick/quick_mainframe.lua:47"
+    },
+    {
+      "lang": "lua",
+      "class": "wxSlider",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang luajit quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); VERDICT ALL PASS (6/6) in .private/logs/verify_all_quick.log and .private/logs/verify_luajit_quick.log; A2 frame-textctrl PASS (class=msctls_trackbar32); generated kwxLuaJIT/tests/quick/quick_mainframe.lua:51"
+    },
+    {
+      "lang": "lua",
+      "class": "wxRichTextCtrl",
+      "roles": [
+        "ctor"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang luajit quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); VERDICT ALL PASS (6/6) in .private/logs/verify_all_quick.log and .private/logs/verify_luajit_quick.log; A10 richtext PASS (class=wxWindow size=316x196); generated kwxLuaJIT/tests/quick/quick_mainframe.lua:55"
+    },
+    {
+      "lang": "lua",
+      "class": "wxDialog",
+      "roles": [
+        "ctor",
+        "create_std_button_sizer",
+        "set_sizer",
+        "center"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang luajit quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); VERDICT ALL PASS (6/6) in .private/logs/verify_all_quick.log and .private/logs/verify_luajit_quick.log; A3 dialog-window, A5 std-buttons and A6 idok-closes PASS; generated kwxLuaJIT/tests/quick/quick_dlg.lua:17 local dialog = wx_classes.wxDialog.Create(parent, wx.ID_ANY, \"Main Test Dialog\", -1, -1, -1, -1, wx.DEFAULT_DIALOG_STYLE), :22 local stdBtn = dialog:CreateStdDialogButtonSizer(wx.OK + wx.CANCEL), :25 dialog:SetSizer(box_sizer, true), :26 dialog:Center(wx.VERTICAL). The drive's static pair line names (wxDialog, bind) by repo constant; this form emits no Connect, so bind is not claimed"
+    },
+    {
+      "lang": "lua",
+      "class": "wxStdDialogButtonSizer",
+      "roles": [
+        "create"
+      ],
+      "state": "verified",
+      "source": "quick",
+      "evidence": "verify_lang luajit quick 2026-12-06 VERDICT PASS (generation=0 build=0 drive=0); VERDICT ALL PASS (6/6) in .private/logs/verify_all_quick.log and .private/logs/verify_luajit_quick.log; A5 std-buttons PASS (idok=True idcancel=True) and A6 idok-closes PASS; generated kwxLuaJIT/tests/quick/quick_dlg.lua:22 local stdBtn = dialog:CreateStdDialogButtonSizer(wx.OK + wx.CANCEL)"
+    }
+  ]
+}

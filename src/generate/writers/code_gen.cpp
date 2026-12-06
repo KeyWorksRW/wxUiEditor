@@ -11,6 +11,11 @@
 
 #include "code.h"
 
+#include "ffi_names.h"   // GetLuaJITFormVar
+#include "gen_common.h"  // GetFortranFlagExpression
+
+#include "wxue_namespace/wxue_view_vector.h"  // wxue::ViewVector
+
 Code& Code::GenFont(GenEnum::PropName prop_name, wxue::string_view font_function)
 {
     const FontProperty fontprop(m_node->get_PropPtr(prop_name));
@@ -401,11 +406,74 @@ void Code::GenWindowSettings()
 
 void Code::GenExtraStyle()
 {
-    if (HasValue(prop_window_extra_style))
+    if (!HasValue(prop_window_extra_style))
     {
-        CallNodeOrFormFunction("SetExtraStyle(");
-        Add(prop_window_extra_style).EndFunction();
+        return;
     }
+
+    if (is_fortran())
+    {
+        // kwxFortran: call wx_window_set_extra_style(obj,
+        //     int(ior(wx_window_get_extra_style(obj), <style>), kind=c_long)) (wx_window.f90:2246,
+        // wx_window.f90:792). The setter's dummy is integer(c_long) while the getter returns
+        // integer(c_int), so the combined mask is converted explicitly.
+        const std::string style_expression =
+            GetFortranFlagExpression(*this, m_node->as_string(prop_window_extra_style));
+        Eol(eol_if_empty)
+            .Str("call wx_window_set_extra_style(")
+            .NodeName()
+            .Str(", int(ior(wx_window_get_extra_style(")
+            .NodeName()
+            .Str("), ")
+            .Str(style_expression.empty() ? "0" : style_expression)
+            .Str("), kind=c_long)")
+            .EndFunction();
+        return;
+    }
+
+    if (is_julia())
+    {
+        // kwxJulia: set_extra_style!(obj, get_extra_style(obj) | <style>) (wxwindow_gen.jl:1549).
+        // The extra style value is a combined wx flag list, so each piece is spelled as a
+        // zero-argument KwxFFI constant function and joined with ` | `.
+        std::string style_expression;
+        const wxue::ViewVector parts(m_node->as_string(prop_window_extra_style), "|",
+                                     wxue::TRIM::both);
+        for (const auto& part: parts)
+        {
+            if (part.empty())
+            {
+                continue;
+            }
+            std::string name(part);
+            if (name.starts_with("wx"))
+            {
+                name.erase(0, 2);
+            }
+            if (!style_expression.empty())
+            {
+                style_expression += " | ";
+            }
+            style_expression += FfiConstant(name);
+        }
+        if (style_expression.empty())
+        {
+            style_expression = "0";
+        }
+
+        Eol(eol_if_empty)
+            .Str("set_extra_style!(")
+            .NodeName()
+            .Str(", get_extra_style(")
+            .NodeName()
+            .Str(") | ")
+            .Str(style_expression)
+            .EndFunction();
+        return;
+    }
+
+    CallNodeOrFormFunction("SetExtraStyle(");
+    Add(prop_window_extra_style).EndFunction();
 }
 
 void Code::GenDisabledState()
@@ -413,6 +481,28 @@ void Code::GenDisabledState()
     if (IsTrue(prop_disabled))
     {
         Eol(eol_if_empty);
+        if (is_julia())
+        {
+            // kwxJulia: enable(obj, false) -- a Bool-returning member, so no `!` suffix
+            // (wxwindow_gen.jl:1076).
+            Str("enable(").NodeName().Str(", false");
+            EndFunction();
+            return;
+        }
+        if (is_fortran())
+        {
+            // wx_window_enable() returns a logical, so Fortran cannot discard it:
+            // ignored_result = wx_window_enable(obj, .false.) (wx_window.f90:1701).
+            Str("ignored_result = wx_window_enable(").NodeName().Str(", .false.)");
+            return;
+        }
+        if (is_luajit() && m_node->is_Form())
+        {
+            // A form has no receiver-less call: `frame:Enable(false)` (wxwindow_gen.lua:809).
+            Str(GetLuaJITFormVar(m_node)).Function("Enable(");
+            False().EndFunction();
+            return;
+        }
         CallNodeOrFormFunction("Enable(");
         False().EndFunction();
     }
@@ -423,6 +513,27 @@ void Code::GenHiddenState()
     if (IsTrue(prop_hidden))
     {
         Eol(eol_if_empty);
+        if (is_julia())
+        {
+            // kwxJulia: hide(obj) -- a Bool-returning member (wxwindow_gen.jl:1345).
+            Str("hide(").NodeName();
+            EndFunction();
+            return;
+        }
+        if (is_fortran())
+        {
+            // wx_window_hide() returns a logical, so Fortran cannot discard it:
+            // ignored_result = wx_window_hide(obj) (wx_window.f90:2020).
+            Str("ignored_result = wx_window_hide(").NodeName().Str(")");
+            return;
+        }
+        if (is_luajit() && m_node->is_Form())
+        {
+            // A form has no receiver-less call: `frame:Hide()` (wxwindow_gen.lua:1011).
+            Str(GetLuaJITFormVar(m_node)).Function("Hide(");
+            EndFunction();
+            return;
+        }
         CallNodeOrFormFunction("Hide(");
         EndFunction();
     }
@@ -432,6 +543,165 @@ void Code::GenMinMaxSize()
 {
     const bool allow_minmax =
         !m_node->is_Form() || m_node->is_Gen(gen_PanelForm) || m_node->is_Gen(gen_wxToolBar);
+
+    if (is_fortran())
+    {
+        // kwxFortran is receiver-first: call wx_window_set_min_size(obj, width, height)
+        // (wx_window.f90:2334) and wx_window_set_max_size (wx_window.f90:2341). allow_minmax is
+        // false for a form, so the receiver is always the node itself.
+        if (allow_minmax && m_node->as_wxSize(prop_minimum_size) != wxDefaultSize)
+        {
+            const wxSize min_size = m_node->as_wxSize(prop_minimum_size);
+            Eol(eol_if_empty);
+            Str("call wx_window_set_min_size(")
+                .NodeName()
+                .Comma()
+                .itoa(min_size.x)
+                .Comma()
+                .itoa(min_size.y)
+                .EndFunction();
+        }
+        if (allow_minmax && m_node->as_wxSize(prop_maximum_size) != wxDefaultSize)
+        {
+            const wxSize max_size = m_node->as_wxSize(prop_maximum_size);
+            Eol(eol_if_empty);
+            Str("call wx_window_set_max_size(")
+                .NodeName()
+                .Comma()
+                .itoa(max_size.x)
+                .Comma()
+                .itoa(max_size.y)
+                .EndFunction();
+        }
+        return;
+    }
+
+    if (is_julia())
+    {
+        // kwxJulia is receiver-first and takes two integers: set_min_size!(obj, width, height)
+        // (wxwindow_gen.jl:1625). allow_minmax is false for a form, so the receiver is always the
+        // node itself (the form's own minimum size is emitted by FrameCommon/DialogForm).
+        if (allow_minmax && m_node->as_wxSize(prop_minimum_size) != wxDefaultSize)
+        {
+            const wxSize min_size = m_node->as_wxSize(prop_minimum_size);
+            Eol(eol_if_empty);
+            Str("set_min_size!(").NodeName().Comma().itoa(min_size.x).Comma().itoa(min_size.y);
+            EndFunction();
+        }
+        if (allow_minmax && m_node->as_wxSize(prop_maximum_size) != wxDefaultSize)
+        {
+            const wxSize max_size = m_node->as_wxSize(prop_maximum_size);
+            Eol(eol_if_empty);
+            Str("set_max_size!(").NodeName().Comma().itoa(max_size.x).Comma().itoa(max_size.y);
+            EndFunction();
+        }
+        return;
+    }
+
+    if (is_typescript())
+    {
+        // kwxTypeScript's SetMinSize/SetMaxSize take two integers, not a wxSize. allow_minmax is
+        // false for a form, so the receiver is always the node itself (the form's own minimum size
+        // is emitted by FrameCommon/DialogForm after the children are built).
+        if (allow_minmax && m_node->as_wxSize(prop_minimum_size) != wxDefaultSize)
+        {
+            const wxSize min_size = m_node->as_wxSize(prop_minimum_size);
+            Eol(eol_if_empty);
+            NodeName().Str(".SetMinSize(");
+            itoa(min_size.x).Comma().itoa(min_size.y).EndFunction();
+        }
+        if (allow_minmax && m_node->as_wxSize(prop_maximum_size) != wxDefaultSize)
+        {
+            const wxSize max_size = m_node->as_wxSize(prop_maximum_size);
+            Eol(eol_if_empty);
+            NodeName().Str(".SetMaxSize(");
+            itoa(max_size.x).Comma().itoa(max_size.y).EndFunction();
+        }
+        return;
+    }
+
+    if (is_go())
+    {
+        // kwxGO's SetMinSize/SetMaxSize take two integers, not a wxSize.
+        if (allow_minmax && m_node->as_wxSize(prop_minimum_size) != wxDefaultSize)
+        {
+            const wxSize min_size = m_node->as_wxSize(prop_minimum_size);
+            Eol(eol_if_empty);
+            CallNodeOrFormFunction("SetMinSize(");
+            itoa(min_size.x).Comma().itoa(min_size.y).EndFunction();
+        }
+        if (allow_minmax && m_node->as_wxSize(prop_maximum_size) != wxDefaultSize)
+        {
+            const wxSize max_size = m_node->as_wxSize(prop_maximum_size);
+            Eol(eol_if_empty);
+            CallNodeOrFormFunction("SetMaxSize(");
+            itoa(max_size.x).Comma().itoa(max_size.y).EndFunction();
+        }
+        return;
+    }
+
+    if (is_rust())
+    {
+        // kwxRust's set_min_size/set_max_size take a wx::support::Size by value
+        // (window.rs:1540/1544). allow_minmax is false for a form, so the receiver is always the
+        // node itself; a form's own minimum size is emitted by FrameCommon/DialogForm.
+        if (allow_minmax && m_node->as_wxSize(prop_minimum_size) != wxDefaultSize)
+        {
+            const wxSize min_size = m_node->as_wxSize(prop_minimum_size);
+            Eol(eol_if_empty);
+            NodeName()
+                .Str(".set_min_size(wx::support::Size { width: ")
+                .itoa(min_size.x)
+                .Str(", height: ")
+                .itoa(min_size.y)
+                .Str(" })")
+                .Str(m_traits->stmt_end);
+        }
+        if (allow_minmax && m_node->as_wxSize(prop_maximum_size) != wxDefaultSize)
+        {
+            const wxSize max_size = m_node->as_wxSize(prop_maximum_size);
+            Eol(eol_if_empty);
+            NodeName()
+                .Str(".set_max_size(wx::support::Size { width: ")
+                .itoa(max_size.x)
+                .Str(", height: ")
+                .itoa(max_size.y)
+                .Str(" })")
+                .Str(m_traits->stmt_end);
+        }
+        return;
+    }
+
+    if (is_luajit())
+    {
+        // kwxLuaJIT's Window:SetMinSize/SetMaxSize take two integers, not a wxSize
+        // (wxwindow_gen.lua:1199/1203). allow_minmax is false for a form, so the receiver is
+        // always the node itself (the form's own minimum size is emitted by
+        // FrameCommon/DialogForm).
+        if (allow_minmax && m_node->as_wxSize(prop_minimum_size) != wxDefaultSize)
+        {
+            const wxSize min_size = m_node->as_wxSize(prop_minimum_size);
+            Eol(eol_if_empty);
+            NodeName()
+                .Function("SetMinSize(")
+                .itoa(min_size.x)
+                .Comma()
+                .itoa(min_size.y)
+                .EndFunction();
+        }
+        if (allow_minmax && m_node->as_wxSize(prop_maximum_size) != wxDefaultSize)
+        {
+            const wxSize max_size = m_node->as_wxSize(prop_maximum_size);
+            Eol(eol_if_empty);
+            NodeName()
+                .Function("SetMaxSize(")
+                .itoa(max_size.x)
+                .Comma()
+                .itoa(max_size.y)
+                .EndFunction();
+        }
+        return;
+    }
 
     if (allow_minmax && m_node->as_wxSize(prop_minimum_size) != wxDefaultSize)
     {
@@ -452,29 +722,54 @@ void Code::GenWindowVariant()
 {
     if (!m_node->is_Form() && !m_node->is_PropValue(prop_variant, "normal"))
     {
+        const char* variant_name = nullptr;
         if (m_node->is_PropValue(prop_variant, "small"))
         {
-            Eol(eol_if_empty).NodeName().Function("SetWindowVariant(");
-            Add("wxWINDOW_VARIANT_SMALL");
-            EndFunction();
+            variant_name = "WINDOW_VARIANT_SMALL";
         }
         else if (m_node->is_PropValue(prop_variant, "mini"))
         {
-            Eol(eol_if_empty).NodeName().Function("SetWindowVariant(");
-            Add("wxWINDOW_VARIANT_MINI");
-            EndFunction();
+            variant_name = "WINDOW_VARIANT_MINI";
         }
         else if (m_node->is_PropValue(prop_variant, "large"))
         {
-            Eol(eol_if_empty).NodeName().Function("SetWindowVariant(");
-            Add("wxWINDOW_VARIANT_LARGE");
-            EndFunction();
+            variant_name = "WINDOW_VARIANT_LARGE";
         }
         else
         {
             // Unrecognized variant — do not guess; skip emitting the call entirely.
             ASSERT_MSG(false, "unexpected prop_variant value");
+            return;
         }
+
+        if (is_julia())
+        {
+            // kwxJulia: set_window_variant!(obj, variant) (wxwindow_gen.jl:125).
+            Eol(eol_if_empty)
+                .Str("set_window_variant!(")
+                .NodeName()
+                .Comma()
+                .Str(FfiConstant(variant_name))
+                .EndFunction();
+            return;
+        }
+        if (is_fortran())
+        {
+            // kwxFortran: void member is a subroutine, receiver first:
+            // call wx_window_set_window_variant(obj, wxWINDOW_VARIANT_SMALL())
+            // (wx_window.f90:553).
+            Eol(eol_if_empty)
+                .Str("call wx_window_set_window_variant(")
+                .NodeName()
+                .Comma()
+                .Str(FfiConstant(variant_name))
+                .EndFunction();
+            return;
+        }
+
+        Eol(eol_if_empty).NodeName().Function("SetWindowVariant(");
+        Add(std::string("wx") + variant_name);
+        EndFunction();
     }
 }
 
@@ -486,15 +781,51 @@ void Code::GenTooltipAndHelp()
     if (HasValue(prop_tooltip) && (!parent || !parent->is_Gen(gen_wxAuiNotebook)))
     {
         Eol(eol_if_empty);
-        CallNodeOrFormFunction("SetToolTip(");
-        QuotedString(prop_tooltip).EndFunction();
+        if (is_julia())
+        {
+            // set_tool_tip!(obj, tip) -- receiver first (wxwindow_gen.jl:1651).
+            Str("set_tool_tip!(").NodeName().Comma().QuotedString(prop_tooltip).EndFunction();
+        }
+        else if (is_fortran())
+        {
+            // Subroutine, receiver first: call wx_window_set_tool_tip(obj, "tip")
+            // (wx_window.f90:2362).
+            Str("call wx_window_set_tool_tip(")
+                .NodeName()
+                .Comma()
+                .QuotedString(prop_tooltip)
+                .EndFunction();
+        }
+        else
+        {
+            CallNodeOrFormFunction("SetToolTip(");
+            QuotedString(prop_tooltip).EndFunction();
+        }
     }
 
     if (HasValue(prop_context_help))
     {
         Eol(eol_if_empty);
-        CallNodeOrFormFunction("SetHelpText(");
-        QuotedString(prop_context_help).EndFunction();
+        if (is_julia())
+        {
+            // set_help_text!(obj, text) -- receiver first (wxwindow_gen.jl:709).
+            Str("set_help_text!(").NodeName().Comma().QuotedString(prop_context_help).EndFunction();
+        }
+        else if (is_fortran())
+        {
+            // Subroutine, receiver first: call wx_window_set_help_text(obj, "text")
+            // (wx_window.f90:1249).
+            Str("call wx_window_set_help_text(")
+                .NodeName()
+                .Comma()
+                .QuotedString(prop_context_help)
+                .EndFunction();
+        }
+        else
+        {
+            CallNodeOrFormFunction("SetHelpText(");
+            QuotedString(prop_context_help).EndFunction();
+        }
     }
 }
 

@@ -48,14 +48,51 @@ struct FfiFormInfo
 [[nodiscard]] std::string MakeIdentifier(std::string_view raw_name, GenLang language);
 
 // The class-name-based local a node uses when it has no `var_name` property.
-[[nodiscard]] std::string DefaultVarName(Node* node);
+[[nodiscard]] std::string DefaultVarName(const Node* node);
 
 // The local-variable name of a node: its `var_name` when set, otherwise DefaultVarName().
-[[nodiscard]] std::string NodeVarName(Node* node, GenLang language);
+[[nodiscard]] std::string NodeVarName(const Node* node, GenLang language);
+
+// The name the emitted code uses for a node's wrapper local, made unique within its form.
+//
+// Two nodes can share the default `var_name` (wxStaticText is `m_staticText`, so every static text
+// whose author left the name alone spells the same local). In C++ that is harmless -- the emitters
+// write class members -- but every kwx lane writes one function scope, so the second declaration is
+// a redefinition (TypeScript `Cannot redeclare block-scoped variable`, Go `no new variables on left
+// side of :=`, Fortran a duplicate declaration). ProjectHandler::FixDuplicateVarNames() skips a
+// value that still equals its property default, so a project authored with default names keeps the
+// collision.
+//
+// The walk is pre-order over the form's tree -- the order GenConstruction() emits -- so the first
+// node to claim a name keeps it and later duplicates become `<stem>2`, `<stem>3`, ... The same node
+// always resolves to the same name, so a construction line and every later reference agree.
+[[nodiscard]] std::string FfiLocalName(const Node* node, GenLang language);
+
+// The wx class a node actually constructs, as a "wx"-prefixed name. A book page is not a
+// wxWidgets class at all: CreateMockup() builds a wxPanel and AddPage()s it, and the C++ emitter's
+// DetermineClassName() returns "wxPanel" for it (code.cpp:988). The kwxFFI lanes need the same
+// substitution because the Fortran emitter derives the wrapper module and derived-type name from
+// the class, and neither `book_page` nor `bookpage_t` exists in kwxFortran.
+[[nodiscard]] std::string GetFfiDeclClass(Node* node);
 
 // Go: the expression naming the generated state struct's form field. A wxDialog form puts its
 // window in `state.dialog`, every other form in `state.frame` (gen_go.cpp writes both fields).
 [[nodiscard]] std::string GetGoFormReceiver(Node* form);
+
+// The wrapper expression naming a container's *content window*, for the six kwxFFI lanes.
+//
+// Only wxCollapsiblePane has one: its children and their sizer belong to the panel
+// wxCollapsiblePane::GetPane() returns, which is the indirection the C++-family emitter spells in
+// ValidParentName() (code.cpp:1209) and get_ParentName() (gen_common.cpp:233). A child parented to
+// the pane itself (`pane.SetSizerAndFit(...)`, `wx.NewStaticText(pane.Ptr(), ...)`) compiles and
+// runs but lays out into wxControl, not the collapsible panel, so every lane must route through
+// this expression instead. Returns the container's own local for a container with no content
+// window.
+//
+// The result is a *receiver object* (usable for a method call) except for GenLang::go, whose
+// GetPane() already yields the raw handle the factories take; the per-language parent-ref helpers
+// below adapt it to their factory argument.
+[[nodiscard]] std::string GetFfiContentWindowRef(const Node* container, GenLang language);
 
 // Go: the native handle expression a child window is parented to, e.g. "state.frame.Ptr()".
 [[nodiscard]] std::string GetGoParentRef(Node* child);

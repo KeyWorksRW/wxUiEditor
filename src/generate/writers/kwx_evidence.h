@@ -1,5 +1,5 @@
 /////////////////////////////////////////////////////////////////////////////
-// Purpose:   Load src/generate/kwx_verified.json and count FFI diagnostics
+// Purpose:   Load the kwx binding-surface manifests and count FFI diagnostics
 // Author:    Ralph Walden
 // Copyright: Copyright (c) 2026 KeyWorks Software (Ralph Walden)
 // License:   Apache License -- see ../../LICENSE
@@ -12,8 +12,10 @@
 #include <string_view>
 #include <vector>
 
-// One entry of `src/generate/kwx_verified.json`. An entry records that a language emitted a
-// class's roles in a drive that passed, so it is the only capability evidence.
+// One entry of a binding-surface manifest. An entry records that a language's manifest declares
+// the wx class, so it is the only capability evidence. `roles` is intentionally empty: a manifest
+// records classes and methods, not the emitter's UI role vocabulary, so an empty list means
+// "class declared, no role-level evidence" rather than "unverified".
 struct KwxEntry
 {
     std::string lang;
@@ -23,8 +25,13 @@ struct KwxEntry
     std::string evidence;
 };
 
-// Loads `src/generate/kwx_verified.json`. Returns an empty vector when the file is absent,
-// unreadable or not valid JSON -- an empty table claims no capability, which is the safe default.
+// Loads the six binding-surface manifests in `path` -- the directory holding
+// `fortran_surface.json`, `go_surface.json`, `julia_surface.json`, `lua_surface.json`,
+// `rust_surface.json` and `typescript_surface.json`.
+//
+// A missing manifest is skipped, as is one that is not a JSON object, reports an `errors` count
+// greater than zero, or has no `classes` array -- an untrustworthy manifest claims no capability.
+// Returns an empty vector when no manifest can be read, which is the safe default.
 [[nodiscard]] std::vector<KwxEntry> LoadKwxEvidence(const std::string& path);
 
 // Number of FFI emission diagnostics reported since the last reset.

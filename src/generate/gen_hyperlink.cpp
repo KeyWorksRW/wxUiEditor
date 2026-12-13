@@ -7,6 +7,7 @@
 
 #include <wx/hyperlink.h>  // Hyperlink control
 
+#include "ffi_names.h"        // Get<Lang>ParentRef / Get<Lang>IdExpression
 #include "gen_common.h"       // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"    // Common XRC generating functions
 #include "node.h"             // Node class
@@ -64,6 +65,121 @@ wxObject* HyperlinkGenerator::CreateMockup(Node* node, wxObject* parent)
 
 bool HyperlinkGenerator::ConstructionCode(Code& code)
 {
+    // The six kwxFFI lanes construct through the per-language factory. The factory takes the
+    // parent, id, label, url, then the geometry and style -- a two-string shape the shared
+    // GenFfiWindowCtor() (plain / labelled / item-list) cannot express, so each lane is spelled
+    // here: wx.NewHyperlinkCtrl (hyperlinkctrl_gen.go:21), wxHyperlinkCtrl
+    // (wxhyperlinkctrl_gen.jl:3), wx_classes.wxHyperlinkCtrl.Create (wxhyperlinkctrl_gen.lua:22),
+    // wx_hyperlink_ctrl_create (wx_hyperlink_ctrl.f90:31), HyperlinkCtrl::new_full
+    // (src/hyperlink_ctrl.rs:63) and createWxHyperlinkCtrl (wxHyperlinkCtrl_gen.ts:73).
+    // GetFfiFactoryStyle() resolves the wxHL_DEFAULT_STYLE default into the lane's own constant
+    // spelling; GenFfiWindowPosSize() appends the four geometry integers. The XML defaults
+    // prop_style to wxHL_DEFAULT_STYLE, so HasValue(prop_style) is already true and the "wx..."
+    // fallback is only reached by a form that explicitly clears the style -- passing "0" there
+    // keeps a cleared style from re-adding the bit (the same reason gen_gauge.cpp passes "0").
+    if (code.is_ffi())
+    {
+        const std::string style = GetFfiFactoryStyle(code, "0");
+
+        if (code.is_fortran())
+        {
+            code.NodeName()
+                .Str(" = wx_hyperlink_ctrl_create(")
+                .Str(GetFortranParentRef(code.node()));
+            code.Comma().Str(GetFortranIdExpression(code.node()));
+            code.Comma().QuotedString(prop_label).Comma().QuotedString(prop_url);
+            GenFfiWindowPosSize(code);
+            code.Comma().Str(style);
+            code.Str(")");
+            return true;
+        }
+
+        if (code.is_julia())
+        {
+            code.AddAuto()
+                .NodeName()
+                .Str(" = wxHyperlinkCtrl(")
+                .Str(GetJuliaParentRef(code.node()))
+                .Comma();
+            code.Str(GetJuliaIdExpression(code.node()));
+            code.Comma().QuotedString(prop_label).Comma().QuotedString(prop_url);
+            GenFfiWindowPosSize(code);
+            code.Comma().Str(style);
+            code.Str(")");
+            return true;
+        }
+
+        if (code.is_luajit())
+        {
+            code.AddAuto()
+                .NodeName()
+                .Str(" = wx_classes.wxHyperlinkCtrl.Create(")
+                .Str(GetLuaJITParentRef(code.node()))
+                .Comma();
+            code.Str(GetLuaJITIdExpression(code.node()));
+            code.Comma().QuotedString(prop_label).Comma().QuotedString(prop_url);
+            GenFfiWindowPosSize(code);
+            code.Comma().Str(style);
+            code.Str(")");
+            return true;
+        }
+
+        if (code.is_go())
+        {
+            code.NodeName()
+                .Str(" := ")
+                .Str(GetGoFactoryName("wxHyperlinkCtrl"))
+                .Str("(")
+                .Str(GetGoParentRef(code.node()));
+            GenGoWindowIdArg(code);
+            code.Comma().QuotedString(prop_label).Comma().QuotedString(prop_url);
+            GenFfiWindowPosSize(code);
+            code.Comma().Str(style);
+            code.Str(")");
+            return true;
+        }
+
+        if (code.is_rust())
+        {
+            // new_full takes the id and style the short new() drops (src/hyperlink_ctrl.rs:63). The
+            // qualified module path is required: kwxRust has no crate-root re-export and the
+            // generated import list carries no `hyperlink_ctrl` module.
+            code.Str("let ")
+                .NodeName()
+                .Str(" = wx::hyperlink_ctrl::HyperlinkCtrl::new_full(")
+                .Str(GetRustParentRef(code.node()));
+            code.Comma().Str(GetRustIdExpression(code.node()));
+            code.Comma().QuotedString(prop_label).Comma().QuotedString(prop_url);
+            GenFfiWindowPosSize(code);
+            code.Comma().Str(style);
+            code.Str(")").Str(code.get_traits().stmt_end);
+            return true;
+        }
+
+        // TypeScript: createWxHyperlinkCtrl returns a nullable wrapper, so the result is asserted
+        // non-null.
+        code.Str("const ")
+            .NodeName()
+            .Str(" = ")
+            .Str(GetTypeScriptFactoryName("wxHyperlinkCtrl"))
+            .Str("(")
+            .Str(GetTypeScriptParentRef(code.node()))
+            .Str(", ");
+        if (code.HasValue(prop_id))
+        {
+            code.Add(prop_id);
+        }
+        else
+        {
+            code.Add("wxID_ANY");
+        }
+        code.Str(", ").QuotedString(prop_label).Str(", ").QuotedString(prop_url);
+        GenFfiWindowPosSize(code);
+        code.Comma().Str(style);
+        code.Str(")!").Str(code.get_traits().stmt_end);
+        return true;
+    }
+
     bool use_generic_version = false;
     if (!code.IsTrue(prop_underlined) ||
         code.node()->as_string(prop_subclass).starts_with("wxGeneric"))
@@ -89,6 +205,18 @@ bool HyperlinkGenerator::ConstructionCode(Code& code)
 
 bool HyperlinkGenerator::SettingsCode(Code& code)
 {
+    // The six kwxFFI lanes emit no settings: every call in the C++ block below is spelled
+    // `hyperlink->SetFont(...)` / `hyperlink->SetHoverColour(...)`, and a `Function()` with the
+    // operator form concatenates onto the node name in the receiver-first languages
+    // (`hyperlinkset_font(`), which no wrapper declares. quick.wxui and the conformance fixture
+    // declare no colour and keep the default underline, so the FI lanes construct from
+    // ConstructionCode() alone. The non-underlined (generic) variant has no kwxFFI constructor in
+    // five of the six bindings, so prop_underlined selects nothing here.
+    if (code.is_ffi())
+    {
+        return true;
+    }
+
     if (!code.IsTrue(prop_underlined) && !code.HasValue(prop_font))
     {
         code.Eol(eol_if_empty)

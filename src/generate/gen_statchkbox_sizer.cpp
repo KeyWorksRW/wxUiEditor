@@ -166,7 +166,7 @@ bool StaticCheckboxBoxSizerGenerator::ConstructionCode(Code& code)
     }
     if (parent_name.empty())
     {
-        parent_name.Str(code.is_cpp() ? "this" : "self");
+        parent_name.Str(code.get_traits().self_reference);
     }
 
     if (code.is_cpp())

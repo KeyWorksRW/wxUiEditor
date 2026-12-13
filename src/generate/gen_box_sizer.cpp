@@ -206,11 +206,50 @@ bool BoxSizerGenerator::AfterChildrenCode(Code& code)
         // The parent node is not a sizer -- which is expected if this is the parent sizer
         // underneath a form or wxPanel.
 
+        // The window that receives the sizer is the sizer's parent, which is the form for a
+        // form-level sizer but a book page (or other container) for a nested one. The emitted
+        // receivers below are the wrapper objects themselves; the sizer argument carries the
+        // per-language indirection instead. Rust locals are respelled snake_case by
+        // Code::NodeName(), so the parent name is translated the same way.
+        const Node* parent_owner = code.node()->get_Parent();
+        const bool parent_is_form = parent_owner->is_Form();
+        // A wxCollapsiblePane is a wxControl: it owns no sizer slot of its own, so the sizer
+        // belongs to the content window its GetPane() returns -- the same indirection the C++
+        // emitter spells through ValidParentName() (code.cpp:1209). The generated quick form proved
+        // the pane itself accepts SetSizerAndFit() at compile time but lays nothing out.
+        // Guarded by is_ffi(): the C++/Python/Ruby lanes fall through to the generic
+        // ValidParentName() path below, which already appends GetPane() for this parent
+        // (code.cpp:1209), and GetFfiContentWindowRef() names no C++ spelling.
+        const bool parent_is_collpane =
+            code.is_ffi() && parent_owner->is_Gen(gen_wxCollapsiblePane);
+        std::string parent_receiver;
+        // Code::NodeName() respells a Rust local snake_case through FfiLocalName(), so the parent
+        // receiver is resolved the same way.
+        if (!parent_is_form)
+        {
+            parent_receiver = parent_is_collpane ?
+                                  GetFfiContentWindowRef(parent_owner, code.get_language()) :
+                                  FfiLocalName(parent_owner, code.get_language());
+        }
+        // A container with no declared size takes SetSizerAndFit so it adopts the sizer's minimum;
+        // one with an explicit size keeps it and takes SetSizer. This is the same rule the
+        // Fortran/Julia/LuaJIT branches apply, and it matches the C++ reference for a book page
+        // (`page->SetSizerAndFit(page_sizer)` in the quick sample).
+        const bool use_and_fit = parent_owner->as_wxSize(prop_size) == wxDefaultSize &&
+                                 (!parent_owner->is_Type(type_frame_form) ||
+                                  !parent_owner->HasProp(prop_set_sizer_and_fit) ||
+                                  parent_owner->as_bool(prop_set_sizer_and_fit));
+        // Go/TypeScript/Rust previously attached a form-level sizer with the plain SetSizer and the
+        // form's own size is already fixed by its constructor, so their form path keeps that exact
+        // spelling. Only a newly parented container (a book page) switches to the fit variant.
+        const bool attach_and_fit = !parent_is_form && use_and_fit;
+
         if (code.is_typescript())
         {
-            // kwxTypeScript attaches the form's sizer with Window.SetSizer(sizer, deleteOld).
-            code.Str(GetTypeScriptFormVar(code.node()->get_Form()))
-                .Str(".SetSizer(")
+            // kwxTypeScript attaches a sizer with Window.SetSizer/SetSizerAndFit(sizer, deleteOld).
+            code.Str(parent_is_form ? GetTypeScriptFormVar(code.node()->get_Form()) :
+                                      parent_receiver)
+                .Str(attach_and_fit ? ".SetSizerAndFit(" : ".SetSizer(")
                 .NodeName()
                 .Str(".ptr, true")
                 .EndFunction();
@@ -219,9 +258,16 @@ bool BoxSizerGenerator::AfterChildrenCode(Code& code)
 
         if (code.is_go())
         {
-            // kwxGO attaches the form's sizer with Window.SetSizer(sizer, deleteOld).
-            code.Str(GetGoFormReceiver(code.node()->get_Form()))
-                .Str(".SetSizer(")
+            // kwxGO attaches a sizer with Window.SetSizer/SetSizerAndFit(sizer, deleteOld).
+            // GetPane() hands back the raw unsafe.Pointer (collapsiblepane_gen.go:49), so the
+            // content window is re-wrapped through wx.WindowFromPtr() (window_gen.go:11) before the
+            // method call. The trailing `)` comes from EndFunction(); writing it into the literal
+            // as well emits "...Ptr(), true))" and breaks the Go build (Go stmt_end is empty).
+            code.Str(parent_is_form ?
+                         GetGoFormReceiver(code.node()->get_Form()) :
+                         (parent_is_collpane ? "wx.WindowFromPtr(" + parent_receiver + ")" :
+                                               parent_receiver))
+                .Str(attach_and_fit ? ".SetSizerAndFit(" : ".SetSizer(")
                 .NodeName()
                 .Str(".Ptr(), true")
                 .EndFunction();
@@ -233,10 +279,8 @@ bool BoxSizerGenerator::AfterChildrenCode(Code& code)
             // kwxLuaJIT attaches the form's sizer with Window:SetSizer(sizer, deleteOld) or
             // Window:SetSizerAndFit(sizer, deleteOld) (wxwindow_gen.lua:1207/1211). The receiver
             // is the generated form local; the wrapper unwraps the sizer itself.
-            code.Str(GetLuaJITFormVar(code.node()->get_Form()));
-            if (parent->as_wxSize(prop_size) == wxDefaultSize &&
-                (!parent->is_Type(type_frame_form) || !parent->HasProp(prop_set_sizer_and_fit) ||
-                 parent->as_bool(prop_set_sizer_and_fit)))
+            code.Str(parent_is_form ? GetLuaJITFormVar(code.node()->get_Form()) : parent_receiver);
+            if (use_and_fit)
             {
                 code.Function("SetSizerAndFit(");
             }
@@ -253,9 +297,7 @@ bool BoxSizerGenerator::AfterChildrenCode(Code& code)
             // kwxJulia attaches the form's sizer with set_sizer_and_fit!(form, sizer, true) or
             // set_sizer!(form, sizer, true) (wxwindow_gen.jl:1644, wxwindow_gen.jl:1637).
             code.Str("set_sizer");
-            if (parent->as_wxSize(prop_size) == wxDefaultSize &&
-                (!parent->is_Type(type_frame_form) || !parent->HasProp(prop_set_sizer_and_fit) ||
-                 parent->as_bool(prop_set_sizer_and_fit)))
+            if (use_and_fit)
             {
                 code.Str("_and_fit!(");
             }
@@ -263,7 +305,7 @@ bool BoxSizerGenerator::AfterChildrenCode(Code& code)
             {
                 code.Str("!(");
             }
-            code.Str(GetJuliaFormVar(code.node()->get_Form()))
+            code.Str(parent_is_form ? GetJuliaFormVar(code.node()->get_Form()) : parent_receiver)
                 .Comma()
                 .NodeName()
                 .Str(", true")
@@ -278,9 +320,7 @@ bool BoxSizerGenerator::AfterChildrenCode(Code& code)
             // `call wx_window_set_sizer(form_window, sizer, .true.)` (wx_window.f90:2348,
             // wx_window.f90:2355).
             code.Str("call wx_window_set_sizer");
-            if (parent->as_wxSize(prop_size) == wxDefaultSize &&
-                (!parent->is_Type(type_frame_form) || !parent->HasProp(prop_set_sizer_and_fit) ||
-                 parent->as_bool(prop_set_sizer_and_fit)))
+            if (use_and_fit)
             {
                 code.Str("_and_fit(");
             }
@@ -288,7 +328,7 @@ bool BoxSizerGenerator::AfterChildrenCode(Code& code)
             {
                 code.Str("(");
             }
-            code.Str(GetFortranFormVar(code.node()->get_Form()))
+            code.Str(parent_is_form ? GetFortranFormVar(code.node()->get_Form()) : parent_receiver)
                 .Comma()
                 .NodeName()
                 .Str(", .true.")
@@ -298,10 +338,10 @@ bool BoxSizerGenerator::AfterChildrenCode(Code& code)
 
         if (code.is_rust())
         {
-            // kwxRust attaches the form's sizer with Window::set_sizer(&sizer, delete_old)
-            // (window.rs:1548).
-            code.Str(GetRustFormVar(code.node()->get_Form()))
-                .Str(".set_sizer(&")
+            // kwxRust attaches a sizer with Window::set_sizer/set_sizer_and_fit(&sizer, delete_old)
+            // (window.rs:1548, window.rs:1552).
+            code.Str(parent_is_form ? GetRustFormVar(code.node()->get_Form()) : parent_receiver)
+                .Str(attach_and_fit ? ".set_sizer_and_fit(&" : ".set_sizer(&")
                 .NodeName()
                 .Str(", true)")
                 .Str(code.get_traits().stmt_end);

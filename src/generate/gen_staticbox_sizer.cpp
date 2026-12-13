@@ -11,6 +11,7 @@
 
 #include "gen_staticbox_sizer.h"
 
+#include "ffi_names.h"                  // FfiLocalName
 #include "gen_common.h"                  // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"               // Common XRC generating functions
 #include "mockup_parent.h"               // Top-level MockUp Parent window
@@ -50,7 +51,7 @@ bool StaticBoxSizerGenerator::ConstructionCode(Code& code)
 {
     const Node* node = code.node();
 
-    wxue::string parent_name(code.is_cpp() ? "this" : "self");
+    wxue::string parent_name(code.get_traits().self_reference);
     if (!node->get_Parent()->is_Form())
     {
         Node* parent = node->get_Parent();
@@ -68,7 +69,7 @@ bool StaticBoxSizerGenerator::ConstructionCode(Code& code)
                 parent->is_Gen(gen_StaticCheckboxBoxSizer) ||
                 parent->is_Gen(gen_StaticRadioBtnBoxSizer))
             {
-                parent_name = parent->get_NodeName(code.get_language());
+                parent_name = FfiLocalName(parent, code.get_language());
                 if (code.is_cpp())
                 {
                     parent_name << "->GetStaticBox()";

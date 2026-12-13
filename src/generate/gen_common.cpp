@@ -6,6 +6,7 @@
 /////////////////////////////////////////////////////////////////////////////
 // CR: [06-30-2026]
 
+#include <algorithm>
 #include <array>
 
 #include <wx/artprov.h>
@@ -77,6 +78,60 @@ static wxue::string CommonArtEmbedBundleName(const EmbeddedImage* embed,
         }
     }
     return name;
+}
+
+std::string ApplyDebugTitlePrefix([[maybe_unused]] GenLang language, std::string_view title)
+{
+#if defined(_DEBUG)
+    // Test-harness aid: a Debug build gives every generated form a language-unique window title.
+    // XRC is a resource format rather than a runnable app, so it never gets a prefix.
+    if (title.empty() || language == GenLang::xrc || language == GenLang::xml ||
+        language == GenLang::none)
+    {
+        return std::string(title);
+    }
+
+    std::string_view lang_name {};
+    switch (language)
+    {
+        case GenLang::cplusplus:
+            lang_name = "C++";
+            break;
+        case GenLang::python:
+            lang_name = "Python";
+            break;
+        case GenLang::ruby:
+            lang_name = "Ruby";
+            break;
+        case GenLang::fortran:
+            lang_name = "Fortran";
+            break;
+        case GenLang::go:
+            lang_name = "GO";
+            break;
+        case GenLang::julia:
+            lang_name = "Julia";
+            break;
+        case GenLang::luajit:
+            lang_name = "LuaJIT";
+            break;
+        case GenLang::typescript:
+            lang_name = "TypeScript";
+            break;
+        case GenLang::rust:
+            lang_name = "Rust";
+            break;
+        default:
+            return std::string(title);
+    }
+
+    std::string prefixed_title(lang_name);
+    prefixed_title += ':';
+    prefixed_title += title;
+    return prefixed_title;
+#else
+    return std::string(title);
+#endif
 }
 
 wxue::string GenerateQuotedString(const wxue::string& str)
@@ -260,11 +315,10 @@ void GenGoWindowPosSizeStyleArgs(Code& code, std::string_view default_style)
 
 void GenGoSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_sizer)
 {
-    // Every generated Go local uses the node's own name (get_NodeName), which is what the
-    // fixture ConstructionCode() emits as `NAME := wx.NewXxx(...)` and what the whole form
-    // references afterwards.
-    const std::string sizer_name(sizer->get_NodeName(GenLang::go));
-    const std::string item_name(item->get_NodeName(GenLang::go));
+    // Every generated Go local uses FfiLocalName(), which is what the fixture ConstructionCode()
+    // emits as `NAME := wx.NewXxx(...)` and what the whole form references afterwards.
+    const std::string sizer_name(FfiLocalName(sizer, GenLang::go));
+    const std::string item_name(FfiLocalName(item, GenLang::go));
     const std::string flags_name = item_name + "Flags";
 
     // flags := wx.NewSizerFlags(proportion)
@@ -479,8 +533,8 @@ static std::string BuildTypeScriptSizerFlags(Node* item, bool& has_border)
 
 void GenTypeScriptSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_sizer)
 {
-    const std::string sizer_name(sizer->get_NodeName(GenLang::typescript));
-    const std::string item_name(item->get_NodeName(GenLang::typescript));
+    const std::string sizer_name(FfiLocalName(sizer, GenLang::typescript));
+    const std::string item_name(FfiLocalName(item, GenLang::typescript));
 
     // A spacer emits its own AddSpacer()/AddStretchSpacer() in ConstructionCode(), so it never
     // reaches this helper.
@@ -530,6 +584,62 @@ std::string GetRustFactoryName(std::string_view wx_class)
         return class_name.substr(2);
     }
     return class_name;
+}
+
+std::string GetFfiWxConstant(const Code& code, std::string_view wx_name)
+{
+    std::string_view name = wx_name;
+    if (name.starts_with("wx") && name.size() > 2)
+    {
+        name.remove_prefix(2);
+    }
+    return code.FfiConstant(name);
+}
+
+std::string GetRustRectFromNode(const Node* node)
+{
+    const wxSize size = node->as_wxSize(prop_size);
+    if (size == wxDefaultSize)
+    {
+        return "wx::support::Rect::default()";
+    }
+    return "wx::support::Rect { x: -1, y: -1, width: " + std::to_string(size.x) +
+           ", height: " + std::to_string(size.y) + " }";
+}
+
+void GenRustWindowXywh(Code& code)
+{
+    const Node* node = code.node();
+
+    // Position: -1, -1 signals the default position to the wrapper factory (the short `new`
+    // constructors forward the four integers straight to the C create call).
+    code.Comma();
+    const wxPoint position = node->as_wxPoint(prop_pos);
+    if (position == wxDefaultPosition)
+    {
+        code.Str("-1").Comma().Str("-1");
+    }
+    else
+    {
+        code.itoa(position.x).Comma().itoa(position.y);
+    }
+
+    // Size: a child control with no explicit size falls back to its minimum_size so it is not
+    // constructed at zero size.
+    code.Comma();
+    wxSize size = node->as_wxSize(prop_size);
+    if (size == wxDefaultSize && !node->is_Form())
+    {
+        size = node->as_wxSize(prop_minimum_size);
+    }
+    if (size == wxDefaultSize)
+    {
+        code.Str("-1").Comma().Str("-1");
+    }
+    else
+    {
+        code.itoa(size.x).Comma().itoa(size.y);
+    }
 }
 
 // kwxRust exposes its constants as zero-argument functions in `wx::constants` (ID_ANY(),
@@ -629,8 +739,8 @@ void GenRustFormCtor(Code& code, std::string_view class_type, std::string_view d
 
 void GenRustSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_sizer)
 {
-    const std::string sizer_name(NodeVarName(sizer, GenLang::rust));
-    const std::string item_name(NodeVarName(item, GenLang::rust));
+    const std::string sizer_name(FfiLocalName(sizer, GenLang::rust));
+    const std::string item_name(FfiLocalName(item, GenLang::rust));
 
     // A wxStdDialogButtonSizer is a Sizer in kwxRust (StdDialogButtonSizer -> BoxSizer -> Sizer),
     // so it is appended with add_sizer like any other sizer.
@@ -794,12 +904,12 @@ void GenJuliaWindowPosSizeStyleArgs(Code& code, std::string_view default_style)
 
 void GenJuliaSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_sizer)
 {
-    // Every generated Julia local uses the node's own name (get_NodeName), which is what the
-    // fixture ConstructionCode() emits as `NAME = wxXxx(...)` and what the rest of the form
-    // references afterwards. MakeIdentifier() must not be used here: it would respell deltaSizer
-    // as delta_sizer, which no construction line declares.
-    const std::string sizer_name(sizer->get_NodeName(GenLang::julia));
-    const std::string item_name(item->get_NodeName(GenLang::julia));
+    // Every generated Julia local is named by FfiLocalName(), which is what the fixture
+    // ConstructionCode() emits as `NAME = wxXxx(...)` and what the rest of the form references
+    // afterwards. MakeIdentifier() must not be used here: it would respell deltaSizer as
+    // delta_sizer, which no construction line declares.
+    const std::string sizer_name(FfiLocalName(sizer, GenLang::julia));
+    const std::string item_name(FfiLocalName(item, GenLang::julia));
 
     // A wxStdDialogButtonSizer is a Sizer in kwxJulia (StdDialogButtonSizer -> BoxSizer -> Sizer),
     // so it is appended with add_sizer! like any other sizer.
@@ -972,8 +1082,8 @@ void GenFortranWindowPosSizeStyleArgs(Code& code, std::string_view default_style
 
 void GenFortranSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_sizer)
 {
-    const std::string sizer_name(sizer->get_NodeName(GenLang::fortran));
-    const std::string item_name(item->get_NodeName(GenLang::fortran));
+    const std::string sizer_name(FfiLocalName(sizer, GenLang::fortran));
+    const std::string item_name(FfiLocalName(item, GenLang::fortran));
 
     // A wxStdDialogButtonSizer is a Sizer in kwxFortran (StdDialogButtonSizer -> BoxSizer ->
     // Sizer), so it is appended with wx_sizer_add_sizer like any other sizer.
@@ -1136,14 +1246,1249 @@ void GenLuaJITWindowPosSizeStyleArgs(Code& code, std::string_view default_style)
     code.Str(style_expression);
 }
 
+// ---- Shared kwxFFI window factory / method call spelling --------------------------------
+//
+// The factories below are the shapes the six bindings actually declare (checked against the
+// binding-surface manifest), not the C++ constructor. Two of those shapes differ per language by a
+// parameter the others do not have: the item-count argument. Go and Fortran pass the array only;
+// Julia, LuaJIT, Rust and TypeScript pass a count followed by the raw pointer/handle.
+
+void GenFfiWindowPosSize(Code& code)
+{
+    const Node* node = code.node();
+
+    // Position: -1, -1 signals the default position to every factory.
+    code.Comma();
+    const wxPoint position = node->as_wxPoint(prop_pos);
+    if (position == wxDefaultPosition)
+    {
+        code.Str("-1").Comma().Str("-1");
+    }
+    else
+    {
+        code.itoa(position.x).Comma().itoa(position.y);
+    }
+
+    // Size: a child control with no explicit size falls back to its minimum_size so it is not
+    // constructed at zero size; a form keeps -1, -1 so wxWidgets chooses the size.
+    code.Comma();
+    wxSize size = node->as_wxSize(prop_size);
+    if (size == wxDefaultSize && !node->is_Form())
+    {
+        size = node->as_wxSize(prop_minimum_size);
+    }
+    if (size == wxDefaultSize)
+    {
+        code.Str("-1").Comma().Str("-1");
+    }
+    else
+    {
+        code.itoa(size.x).Comma().itoa(size.y);
+    }
+}
+
+// wxWidgets declares wxHLB_DEFAULT_STYLE and wxHLB_MULTIPLE in htmllbox.h (lines 201/202), but
+// kwxGenerator exports neither in any binding -- all six surface manifests report them missing, so
+// emitting either name fails to compile. Their L0 expansions are bound in every lane, so translate
+// the alias: dropping the token instead would also drop wxHLB_MULTIPLE's multiple-selection bit.
+//
+// wxPG_DEFAULT_STYLE is the same kind of L0-only name: wxWidgets defines it as 0L
+// (wx/propgrid/propgrid.h:313) and none of the six bindings exports it (every surface manifest
+// reports it missing, which is why Go failed with `undefined: wx.PG_DEFAULT_STYLE`). It is the zero
+// mask, so the token is dropped entirely rather than translated to another constant.
+static std::string_view GetFfiFlagAlias(std::string_view flag)
+{
+    if (flag == "wxHLB_DEFAULT_STYLE")
+    {
+        return "wxBORDER_SUNKEN";
+    }
+    if (flag == "wxHLB_MULTIPLE")
+    {
+        return "wxLB_MULTIPLE";
+    }
+    if (flag == "wxPG_DEFAULT_STYLE")
+    {
+        return {};
+    }
+    return flag;
+}
+
+std::string GetFfiFlagExpression(const Code& code, std::string_view wx_flags)
+{
+    const GenLang language = code.get_language();
+
+    // Resolve the L0-only aliases before any lane splits the mask, so the Fortran ior() path and
+    // the `|`/`+` paths all see a constant the binding actually declares. An alias that resolves to
+    // nothing (wxPG_DEFAULT_STYLE, the zero mask) is dropped from the mask; `has_alias` keeps the
+    // fallback below from re-introducing the original spelling when every part was dropped.
+    std::string resolved_flags;
+    bool has_alias = false;
+    const wxue::ViewVector alias_parts(wx_flags, "|", wxue::TRIM::both);
+    for (const auto& part: alias_parts)
+    {
+        if (part.empty())
+        {
+            continue;
+        }
+        has_alias = true;
+        const std::string_view resolved_part = GetFfiFlagAlias(part);
+        if (resolved_part.empty())
+        {
+            continue;
+        }
+        if (!resolved_flags.empty())
+        {
+            resolved_flags += '|';
+        }
+        resolved_flags += resolved_part;
+    }
+    const std::string_view flags_view = has_alias ? std::string_view(resolved_flags) : wx_flags;
+
+    // Fortran has no bitwise-or operator, so a mask is a nested ior() over constant functions.
+    if (language == GenLang::fortran)
+    {
+        return GetFortranFlagExpression(code, flags_view);
+    }
+
+    // Lua has no bitwise-or operator either, and its constants are plain numbers, so a mask is a
+    // sum. Every other FFI language has a real bitwise operator over its constant spelling.
+    const std::string_view join = language == GenLang::luajit ? " + " : " | ";
+    std::string expression;
+    const wxue::ViewVector parts(flags_view, "|", wxue::TRIM::both);
+    for (const auto& part: parts)
+    {
+        // Only a wx-prefixed token is a flag. A literal such as "0" (the default style every
+        // factory is passed) must pass through untouched, and a non-wx token is a caller error.
+        if (!part.starts_with("wx") || part.size() <= 2)
+        {
+            continue;
+        }
+        const std::string name(part.substr(2));
+        if (!expression.empty())
+        {
+            expression += join;
+        }
+        expression += code.FfiConstant(name);
+    }
+    return expression;
+}
+
+std::string GetFfiFactoryStyle(const Code& code, std::string_view default_style)
+{
+    const Node* node = code.node();
+    const GenLang language = code.get_language();
+    std::string result;
+
+    auto append_style = [&](std::string_view wx_flags)
+    {
+        const std::string piece = GetFfiFlagExpression(code, wx_flags);
+        if (piece.empty() || piece == "0")
+        {
+            return;
+        }
+        if (result.empty())
+        {
+            result = piece;
+        }
+        else if (language == GenLang::fortran)
+        {
+            result = "ior(" + result + ", " + piece + ")";
+        }
+        else if (language == GenLang::luajit)
+        {
+            result += " + " + piece;
+        }
+        else
+        {
+            result += " | " + piece;
+        }
+    };
+
+    // The caller's default is a wx control style ("wxLB_HSCROLL") or the literal "0". Only a
+    // real wx constant may go through the flag parser -- "0" is already the empty mask.
+    if (std::string_view(default_style).starts_with("wx"))
+    {
+        append_style(default_style);
+    }
+    if (node->HasValue(prop_style))
+    {
+        append_style(node->as_string(prop_style));
+    }
+    if (node->HasValue(prop_window_style))
+    {
+        append_style(node->as_string(prop_window_style));
+    }
+    // wxListView's mode is a style bit, and it is always spelled so the generated line states which
+    // view is created -- `Style()` (code_pos_style.cpp) appends it unconditionally for the same
+    // reason. wxLC_REPORT is the declaration default, so an unset property still names it.
+    if (node->is_Gen(gen_wxListView))
+    {
+        const wxue::string& mode = node->as_string(prop_mode);
+        append_style(mode.empty() ? std::string_view("wxLC_REPORT") : std::string_view(mode));
+    }
+
+    return result.empty() ? std::string("0") : result;
+}
+
+void GenFfiPickerStyleArg(Code& code, std::string_view wx_flags, FfiStyleWidth fortran_width,
+                          FfiStyleWidth rust_width, bool typescript_bigint)
+{
+    // Only prop_style is expressed by the picker factories; they declare no window_style dummy.
+    std::string expression = GetFfiFlagExpression(code, wx_flags);
+    if (expression.empty())
+    {
+        expression = "0";
+    }
+
+    code.Comma();
+    if (code.is_fortran())
+    {
+        // wx_radio_box.f90:116 declares `integer(c_int) :: style`, every other picker's dummy is
+        // integer(c_long) (wx_date_picker_ctrl.f90:31). The constants are integer(c_int), so the
+        // long lanes need the conversion -- the compiled port spells the same thing
+        // (kwxFortran/samples/widgets/widgets_pages.f90:363).
+        if (fortran_width == FfiStyleWidth::long_width)
+        {
+            code.Str("int(" + expression + ", kind=c_long)");
+        }
+        else
+        {
+            code.Str(expression);
+        }
+        return;
+    }
+
+    if (code.is_typescript())
+    {
+        // The TypeScript picker factories declare `style: bigint` (wxDatePickerCtrl_gen.ts:43);
+        // createWxRadioBox declares `style: number` (wxRadioBox_gen.ts:200), so it takes the mask
+        // unwrapped.
+        if (typescript_bigint)
+        {
+            code.Str("BigInt(" + expression + ")");
+        }
+        else
+        {
+            code.Str(expression);
+        }
+        return;
+    }
+
+    if (rust_width == FfiStyleWidth::long_width && code.is_rust())
+    {
+        // A multi-piece mask must be parenthesized: `as` binds tighter than `|`, so without the
+        // parens only the last accessor would be cast and the operands would no longer agree.
+        if (expression.find(" | ") != std::string::npos)
+        {
+            code.Str("(" + expression + ") as std::os::raw::c_long");
+        }
+        else
+        {
+            code.Str(expression + " as std::os::raw::c_long");
+        }
+        return;
+    }
+
+    // Go, Julia and LuaJIT take the plain numeric mask.
+    code.Str(expression);
+}
+
+std::string GetRustIdExpression(Node* node)
+{
+    std::string id_name;
+    if (node->HasValue(prop_id))
+    {
+        id_name = node->as_string(prop_id);
+    }
+    else
+    {
+        id_name = "wxID_ANY";
+    }
+    if (id_name.starts_with("wx"))
+    {
+        id_name.erase(0, 2);
+    }
+    const Code id_code(node, GenLang::rust);
+    return id_code.FfiConstant(id_name);
+}
+
+void GenFfiSetFocus(Code& code)
+{
+    if (code.is_fortran())
+    {
+        // call wx_window_set_focus(obj) -- receiver first, a subroutine (wx_window.f90:2256).
+        code.Str("call wx_window_set_focus(").NodeName().EndFunction();
+    }
+    else if (code.is_julia())
+    {
+        // set_focus!(obj) -- the void call carries `!` (wxwindow_gen.jl:1555).
+        code.Str("set_focus!(").NodeName().EndFunction();
+    }
+    else
+    {
+        // Go/TypeScript: obj.SetFocus(); LuaJIT: obj:SetFocus(); Rust: obj.set_focus().
+        code.NodeName().Function("SetFocus(").EndFunction();
+    }
+}
+
+void GenFfiWindowPosSizeArgs(Code& code)
+{
+    const Node* node = code.node();
+
+    code.Comma();
+    const wxPoint position = node->as_wxPoint(prop_pos);
+    if (position == wxDefaultPosition)
+    {
+        code.Str("-1").Comma().Str("-1");
+    }
+    else
+    {
+        code.itoa(position.x).Comma().itoa(position.y);
+    }
+
+    code.Comma();
+    wxSize size = node->as_wxSize(prop_size);
+    if (size == wxDefaultSize && !node->is_Form())
+    {
+        size = node->as_wxSize(prop_minimum_size);
+    }
+    if (size == wxDefaultSize)
+    {
+        code.Str("-1").Comma().Str("-1");
+    }
+    else
+    {
+        code.itoa(size.x).Comma().itoa(size.y);
+    }
+}
+
+void GenFfiPickerCtor(Code& code, std::string_view wx_class, FfiPickerArgs kind,
+                      const std::function<void(Code&)>& emit_extra, std::string_view wx_flags,
+                      const FfiPickerCtorOptions& options)
+{
+    Node* node = code.node();
+
+    // The marshalling preamble (a materialized colour, a C string table) has to exist before the
+    // construction statement that consumes it.
+    if (options.emit_preamble)
+    {
+        options.emit_preamble(code);
+    }
+
+    // FfiPickerArgs::labelled_after_size puts the per-control arguments in the same slot as
+    // after_size: after the geometry, before the style.
+    const bool extra_after_size =
+        kind == FfiPickerArgs::after_size || kind == FfiPickerArgs::labelled_after_size;
+
+    // A labelled factory (wxRadioBox) takes its label between the id and the geometry; it is
+    // emitted exactly as GenFfiWindowCtor spells it.
+    const auto emit_label = [&]()
+    {
+        code.Comma();
+        if (!node->HasValue(prop_label))
+        {
+            code.Str("\"\"");
+            return;
+        }
+        if (options.typescript_wrapped_label && code.is_typescript())
+        {
+            // createWxRadioBox declares `text: string | Pointer` and frees the wxString it
+            // creates for the call (wxRadioBox_gen.ts:200).
+            code.Str("createWxString(").QuotedString(prop_label).Str(").ptr");
+            return;
+        }
+        code.QuotedString(prop_label);
+    };
+
+    if (code.is_go())
+    {
+        // picker := wx.New<P>PickerCtrl(page.Ptr(), wx.ID_ANY, <extra>, x, y, w, h, <extra>, style)
+        std::string factory = GetGoFactoryName(wx_class);
+        if (!options.go_factory.empty())
+        {
+            factory = std::string(options.go_factory);
+        }
+        code.NodeName().Str(" := ").Str(factory).Str("(");
+        code.Str(GetGoParentRef(node));
+        GenGoWindowIdArg(code);
+        if (kind == FfiPickerArgs::labelled_after_size)
+        {
+            emit_label();
+        }
+        if (kind == FfiPickerArgs::before_size)
+        {
+            emit_extra(code);
+        }
+        GenFfiWindowPosSizeArgs(code);
+        if (extra_after_size)
+        {
+            emit_extra(code);
+        }
+        GenFfiPickerStyleArg(code, wx_flags, options.fortran_style_width, options.rust_style_width,
+                             options.typescript_bigint_style);
+        code.Str(")").Str(code.get_traits().stmt_end);
+        if (options.emit_trailer)
+        {
+            options.emit_trailer(code);
+        }
+        return;
+    }
+
+    if (code.is_fortran())
+    {
+        // picker = wx_<class>_create(page, wxID_ANY(), <extra>, -1, -1, -1, -1, <extra>,
+        //     int(wx<P>_DEFAULT_STYLE(), kind=c_long))
+        std::string factory = MakeIdentifier(wx_class, GenLang::fortran) + "_create";
+        if (!options.fortran_factory.empty())
+        {
+            factory = std::string(options.fortran_factory);
+        }
+        code.NodeName().Str(" = ").Str(factory).Str("(").Str(GetFortranParentRef(node));
+        code.Comma().Str(GetFortranIdExpression(node));
+        if (kind == FfiPickerArgs::labelled_after_size)
+        {
+            emit_label();
+        }
+        if (kind == FfiPickerArgs::before_size)
+        {
+            emit_extra(code);
+        }
+        GenFfiWindowPosSizeArgs(code);
+        if (extra_after_size)
+        {
+            emit_extra(code);
+        }
+        GenFfiPickerStyleArg(code, wx_flags, options.fortran_style_width, options.rust_style_width,
+                             options.typescript_bigint_style);
+        code.Str(")");
+        if (options.emit_trailer)
+        {
+            options.emit_trailer(code);
+        }
+        return;
+    }
+
+    if (code.is_julia())
+    {
+        // picker = wx<P>PickerCtrl(page, KwxFFI.ID_ANY(), <extra>, -1, -1, -1, -1, <extra>, style)
+        std::string factory(wx_class);
+        if (!options.julia_factory.empty())
+        {
+            factory = std::string(options.julia_factory);
+        }
+        if (!options.julia_prefix.empty())
+        {
+            // One Str() call: CheckLineLength() can insert a break inside the fragment it is
+            // handed, so the assignment target, the GC.@preserve root list and the callee are one
+            // string.
+            const std::string node_name(FfiLocalName(node, GenLang::julia));
+            code.AddAuto().Str(node_name + " = " + options.julia_prefix + factory + "(");
+            code.Str(GetJuliaParentRef(node)).Comma().Str(GetJuliaIdExpression(node));
+        }
+        else
+        {
+            code.AddAuto().NodeName().Str(" = ").Str(factory).Str("(");
+            code.Str(GetJuliaParentRef(node)).Comma().Str(GetJuliaIdExpression(node));
+        }
+        if (kind == FfiPickerArgs::labelled_after_size)
+        {
+            emit_label();
+        }
+        if (kind == FfiPickerArgs::before_size)
+        {
+            emit_extra(code);
+        }
+        GenFfiWindowPosSizeArgs(code);
+        if (extra_after_size)
+        {
+            emit_extra(code);
+        }
+        GenFfiPickerStyleArg(code, wx_flags, options.fortran_style_width, options.rust_style_width,
+                             options.typescript_bigint_style);
+        code.Str(")");
+        if (options.emit_trailer)
+        {
+            options.emit_trailer(code);
+        }
+        return;
+    }
+
+    if (code.is_luajit())
+    {
+        // local picker = wx_classes.wx<P>PickerCtrl.Create(page, wx.ID_ANY, <extra>, -1, -1, -1,
+        //     -1, <extra>, style)
+        std::string factory = "wx_classes." + std::string(wx_class) + ".Create";
+        if (!options.luajit_factory.empty())
+        {
+            factory = std::string(options.luajit_factory);
+        }
+        code.AddAuto().NodeName().Str(" = ").Str(factory).Str("(");
+        code.Str(GetLuaJITParentRef(node)).Comma().Str(GetLuaJITIdExpression(node));
+        if (kind == FfiPickerArgs::labelled_after_size)
+        {
+            emit_label();
+        }
+        if (kind == FfiPickerArgs::before_size)
+        {
+            emit_extra(code);
+        }
+        GenFfiWindowPosSizeArgs(code);
+        if (extra_after_size)
+        {
+            emit_extra(code);
+        }
+        GenFfiPickerStyleArg(code, wx_flags, options.fortran_style_width, options.rust_style_width,
+                             options.typescript_bigint_style);
+        code.Str(")");
+        if (options.emit_trailer)
+        {
+            options.emit_trailer(code);
+        }
+        return;
+    }
+
+    if (code.is_rust())
+    {
+        // let picker = <Type>::new_full(&page, constants::ID_ANY(), <extra>, -1, -1, -1, -1,
+        //     <extra>, style);  -- `new` drops the id and style, so new_full is always used.
+        std::string factory = GetRustFactoryName(wx_class);
+        if (!options.rust_factory.empty())
+        {
+            factory = std::string(options.rust_factory);
+        }
+        code.Str("let ").NodeName().Str(" = ").Str(factory);
+        code.Str("::new_full(").Str(GetRustParentRef(node)).Comma();
+        code.Str(GetRustIdExpression(node));
+        if (kind == FfiPickerArgs::labelled_after_size)
+        {
+            emit_label();
+        }
+        if (kind == FfiPickerArgs::before_size)
+        {
+            emit_extra(code);
+        }
+        if (options.rust_rect_geometry)
+        {
+            // RadioBox::new_full takes a Rect, unlike every picker's four integers, so the
+            // declared size (or a default Rect) is spelled from the same source the shared
+            // pos/size helper reads (radio_box.rs:92).
+            code.Comma();
+            if (const wxSize size = node->as_wxSize(prop_size); size == wxDefaultSize)
+            {
+                code.Str("wx::support::Rect::default()");
+            }
+            else
+            {
+                code.Str("wx::support::Rect { x: -1, y: -1, width: ")
+                    .itoa(size.x)
+                    .Str(", height: ")
+                    .itoa(size.y)
+                    .Str(" }");
+            }
+        }
+        else
+        {
+            GenFfiWindowPosSizeArgs(code);
+        }
+        if (extra_after_size)
+        {
+            emit_extra(code);
+        }
+        GenFfiPickerStyleArg(code, wx_flags, options.fortran_style_width, options.rust_style_width,
+                             options.typescript_bigint_style);
+        code.Str(")").Str(code.get_traits().stmt_end);
+        if (options.emit_trailer)
+        {
+            options.emit_trailer(code);
+        }
+        return;
+    }
+
+    // TypeScript: const picker = createWx<P>PickerCtrl(page.ptr, ID_ANY, <extra>, -1, -1, -1, -1,
+    //     <extra>, BigInt(style))!;  -- the factories declare `style: bigint` and return a nullable
+    // wrapper, so the result is asserted non-null.
+    std::string factory = GetTypeScriptFactoryName(wx_class);
+    if (!options.typescript_factory.empty())
+    {
+        factory = std::string(options.typescript_factory);
+    }
+    code.Str("const ").NodeName().Str(" = ").Str(factory).Str("(");
+    code.Str(GetTypeScriptParentRef(node)).Str(", ");
+    if (node->HasValue(prop_id))
+    {
+        code.Add(prop_id);
+    }
+    else
+    {
+        code.Add("wxID_ANY");
+    }
+    if (kind == FfiPickerArgs::labelled_after_size)
+    {
+        emit_label();
+    }
+    if (kind == FfiPickerArgs::before_size)
+    {
+        emit_extra(code);
+    }
+    GenFfiWindowPosSizeArgs(code);
+    if (extra_after_size)
+    {
+        emit_extra(code);
+    }
+    GenFfiPickerStyleArg(code, wx_flags, options.fortran_style_width, options.rust_style_width,
+                         options.typescript_bigint_style);
+    code.Str(")!").Str(code.get_traits().stmt_end);
+    if (options.emit_trailer)
+    {
+        options.emit_trailer(code);
+    }
+}
+
+// Rust constructs through `Type::new` / `Type::new_full`; the short builder drops the id, position,
+// size and style, so it is only used when the node sets none of them.
+static void EmitRustWindowCtor(Code& code, std::string_view wx_class, FfiCtorKind kind,
+                               std::string_view default_style)
+{
+    Node* node = code.node();
+    const std::string factory = GetRustFactoryName(wx_class);
+    const wxSize size = node->as_wxSize(prop_size);
+    const bool has_real_id = code.HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY";
+    // The style is what actually has to survive: a wxListView's mode is a style bit and the C++
+    // emitter always writes it, so the short builder (which drops the style) is only used when the
+    // computed style is empty.
+    const std::string style = GetFfiFactoryStyle(code, default_style);
+    const bool needs_full = size != wxDefaultSize || has_real_id || style != "0";
+
+    // Both arrays the rearrange factory takes are borrowed (`&impl WxArrayInt` /
+    // `&impl WxArrayString`, rearrange_ctrl.rs:55/61). A temporary created in argument position
+    // lives until the end of the enclosing statement, so `&ArrayInt::new()` is sound here and needs
+    // no separate local.
+
+    code.Str("let ").NodeName().Str(" = ").Str(factory);
+    code.Str(needs_full ? "::new_full(" : "::new(");
+    // The wrapper's parent argument must be the receiver object itself, not its pointer: the
+    // kwxRust constructors take `&impl WxWindow` (gen_common.h GetRustParentRef), and a nested
+    // call's `&Type::new()` temporary lives until the end of the statement.
+    code.Str(GetRustParentRef(node));
+
+    auto emit_id = [&]()
+    {
+        std::string id_name;
+        if (node->HasValue(prop_id))
+        {
+            id_name = node->as_string(prop_id);
+        }
+        else
+        {
+            id_name = "wxID_ANY";
+        }
+        if (id_name.starts_with("wx"))
+        {
+            id_name.erase(0, 2);
+        }
+        code.Comma().Str(code.FfiConstant(id_name));
+    };
+
+    auto emit_rect = [&]()
+    {
+        code.Comma();
+        if (size == wxDefaultSize)
+        {
+            code.Str("wx::support::Rect::default()");
+        }
+        else
+        {
+            code.Str("wx::support::Rect { x: -1, y: -1, width: ")
+                .itoa(size.x)
+                .Str(", height: ")
+                .itoa(size.y)
+                .Str(" }");
+        }
+    };
+
+    if (!needs_full)
+    {
+        // new() takes only the arguments the type's short builder declares.
+        switch (kind)
+        {
+            case FfiCtorKind::labelled_window:
+                code.Comma();
+                if (node->HasValue(prop_label))
+                {
+                    code.QuotedString(prop_label);
+                }
+                else
+                {
+                    code.Str("\"\"");
+                }
+                break;
+
+            case FfiCtorKind::item_list:
+                // ListBox/CheckListBox: new(parent, n, str) -- an empty list, filled by Append().
+                code.Str(", 0, std::ptr::null_mut()");
+                break;
+
+            case FfiCtorKind::rearrange:
+                // RearrangeCtrl: new(parent, order, items) -- empty arrays, filled below.
+                code.Str(", &ArrayInt::new(), &ArrayString::new()");
+                break;
+
+            case FfiCtorKind::plain_window:
+                break;
+        }
+        code.Str(")").Str(code.get_traits().stmt_end);
+        return;
+    }
+
+    emit_id();
+    if (kind == FfiCtorKind::labelled_window)
+    {
+        code.Comma();
+        if (node->HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+    }
+    emit_rect();
+    if (kind == FfiCtorKind::item_list)
+    {
+        code.Str(", 0, std::ptr::null_mut()");
+    }
+    else if (kind == FfiCtorKind::rearrange)
+    {
+        code.Str(", &ArrayInt::new(), &ArrayString::new()");
+    }
+    code.Comma().Str(style);
+    code.Str(")").Str(code.get_traits().stmt_end);
+}
+
+void GenFfiWindowCtor(Code& code, std::string_view wx_class, FfiCtorKind kind,
+                      std::string_view default_style)
+{
+    Node* node = code.node();
+    const GenLang language = code.get_language();
+
+    if (language == GenLang::rust)
+    {
+        EmitRustWindowCtor(code, wx_class, kind, default_style);
+        return;
+    }
+
+    // Every factory in these shapes takes a style as its last argument, so the statement always
+    // ends with the generated call. `end_suffix` supplies the trailing ')'.
+    const std::string_view end_suffix = language == GenLang::typescript ? ")!" : ")";
+
+    // Exactly one of the three argument emitters is used, by the factory shape the caller named.
+    [[maybe_unused]] auto emit_label = [&]()
+    {
+        code.Comma();
+        if (node->HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+    };
+
+    [[maybe_unused]] auto emit_item_args = [&]()
+    {
+        // Go and Fortran declare no count: their factory takes the string array itself
+        // (listbox_gen.go:79 `str []string`, wx_list_box.f90:212 `arg_2(:)`). Julia, LuaJIT,
+        // TypeScript and Rust declare the count first, then the pointer/handle.
+        switch (language)
+        {
+            case GenLang::go:
+                code.Str(", nil");
+                break;
+
+            case GenLang::julia:
+                code.Str(", 0, C_NULL");
+                break;
+
+            case GenLang::luajit:
+                code.Str(", 0, nil");
+                break;
+
+            case GenLang::typescript:
+                code.Str(", 0, null");
+                break;
+
+            default:
+                code.Str(", [character(len=1) ::]");
+                break;
+        }
+    };
+
+    // wxRearrangeList::Create dereferences both arrays -- it reads `items.size()`, then
+    // `order[n]`/`items[idx]` (wxwidgets-src/src/common/rearrangectrl.cpp:55-66), so a null handle
+    // or Julia's `nothing` is a null dereference inside wxWidgets rather than an empty array. The
+    // factories' signatures accept those values, which is why the wrong form compiled and then
+    // crashed at run time. Allocate real (empty) arrays, pass their handles, then free them -- the
+    // form the compiled port uses (kwxGO/samples/widgets/pages3.go:192-201).
+    [[maybe_unused]] auto get_rearrange_locals = [&]()
+    {
+        const std::string node_name(node->get_NodeName(language));
+        // The two scratch locals are named from the node so several rearrange controls in one form
+        // cannot collide. Go and TypeScript spell locals in camelCase; the other four in
+        // snake_case.
+        if (language == GenLang::go || language == GenLang::typescript)
+        {
+            return std::array<std::string, 2> { node_name + "Order", node_name + "Items" };
+        }
+        return std::array<std::string, 2> { node_name + "_order", node_name + "_items" };
+    };
+
+    [[maybe_unused]] auto emit_rearrange_prelude = [&]()
+    {
+        const auto [order_local, items_local] = get_rearrange_locals();
+        code.Eol(eol_if_needed);
+        switch (language)
+        {
+            case GenLang::go:
+                // NewArrayInt()/NewArrayString() return an owned *ArrayInt/*ArrayString
+                // (arrayint_gen.go:31, arraystring_gen.go:21).
+                code.Str(order_local).Str(" := wx.NewArrayInt()").Eol();
+                code.Str(items_local).Str(" := wx.NewArrayString()").Eol();
+                break;
+
+            case GenLang::julia:
+                // wxArrayInt()/wxArrayString() are the zero-argument factories
+                // (wxarrayint_gen.jl:10, wxarraystring_gen.jl:3); plain assignment, the same shape
+                // gen_edit_listbox.cpp emits for its wxArrayString local.
+                code.Str(order_local).Str(" = wxArrayInt()").Eol();
+                code.Str(items_local).Str(" = wxArrayString()").Eol();
+                break;
+
+            case GenLang::luajit:
+                // wx_classes.<Type>.Create() is the table constructor (wxarrayint_gen.lua:28).
+                code.Str("local ").Str(order_local).Str(" = wx_classes.wxArrayInt.Create()").Eol();
+                code.Str("local ")
+                    .Str(items_local)
+                    .Str(" = wx_classes.wxArrayString.Create()")
+                    .Eol();
+                break;
+
+            default:  // GenLang::typescript
+                code.Str("const ")
+                    .Str(order_local)
+                    .Str(" = createWxArrayInt()!")
+                    .Str(code.get_traits().stmt_end)
+                    .Eol();
+                code.Str("const ")
+                    .Str(items_local)
+                    .Str(" = createWxArrayString()!")
+                    .Str(code.get_traits().stmt_end)
+                    .Eol();
+                break;
+        }
+    };
+
+    [[maybe_unused]] auto emit_rearrange_args = [&]()
+    {
+        // Fortran and Rust never reach here: Fortran is emitted by the dedicated block above and
+        // Rust's builder already takes real `&ArrayInt::new()` / `&ArrayString::new()` temporaries.
+        const auto [order_local, items_local] = get_rearrange_locals();
+        switch (language)
+        {
+            case GenLang::go:
+                // order/items are `unsafe.Pointer` (rearrangectrl_gen.go:21), so the handle is
+                // .Ptr().
+                code.Str(", ").Str(order_local).Str(".Ptr(), ").Str(items_local).Str(".Ptr()");
+                break;
+
+            case GenLang::julia:
+                // Both dummies are `Union{wxArrayInt, Nothing}` / `Union{wxArrayStringBase,
+                // Nothing}`; the wrapper itself is passed, not its .ptr (wxrearrangectrl_gen.jl:3).
+                code.Str(", ").Str(order_local).Str(", ").Str(items_local);
+                break;
+
+            case GenLang::luajit:
+                // Create() unwraps each argument with _H.ptr(order) (wxrearrangectrl_gen.lua:23).
+                code.Str(", ").Str(order_local).Str(", ").Str(items_local);
+                break;
+
+            default:  // GenLang::typescript
+                // The factory takes `Pointer` for both arrays (wxRearrangeCtrl_gen.ts:46).
+                code.Str(", ").Str(order_local).Str(".ptr, ").Str(items_local).Str(".ptr");
+                break;
+        }
+    };
+
+    // Free the two scratch arrays once the control has copied them into its own m_order.
+    [[maybe_unused]] auto emit_rearrange_epilogue = [&]()
+    {
+        const auto [order_local, items_local] = get_rearrange_locals();
+        code.Eol();
+        switch (language)
+        {
+            case GenLang::julia:
+                // `free with Base.delete!` (wxarrayint_gen.jl:18, wxarraystring_gen.jl:152).
+                code.Str("Base.delete!(").Str(order_local).Str(")").Eol();
+                code.Str("Base.delete!(").Str(items_local).Str(")");
+                break;
+
+            case GenLang::luajit:
+                // Colon call: `function M:Delete()` (wxarrayint_gen.lua:95).
+                code.Str(order_local).Str(":Delete()").Eol();
+                code.Str(items_local).Str(":Delete()");
+                break;
+
+            default:  // GenLang::go, GenLang::typescript
+                code.Str(order_local).Str(".Delete()").Str(code.get_traits().stmt_end).Eol();
+                code.Str(items_local).Str(".Delete()").Str(code.get_traits().stmt_end);
+                break;
+        }
+    };
+
+    // Fortran declares data before statements, and the rearrange factory's two dummies are
+    // `class(wxarrayint_t)` / `class(wxarraystring_t)`. The two handles are declared alongside the
+    // node's own derived type (gen_fortran.cpp CollectFortranTree) and are assigned here, on their
+    // own lines, so the factory receives a plain derived-type handle.
+    if (kind == FfiCtorKind::rearrange && language == GenLang::fortran)
+    {
+        const std::string node_name(FfiLocalName(node, GenLang::fortran));
+        const std::string order_local = node_name + "_order";
+        const std::string items_local = node_name + "_items";
+        code.Str(order_local)
+            .Str(" = wx_array_int_create()")
+            .Eol()
+            .Str(items_local)
+            .Str(" = wx_array_string_create()")
+            .Eol();
+        code.NodeName()
+            .Str(" = ")
+            .Str(MakeIdentifier(wx_class, GenLang::fortran))
+            .Str("_create(")
+            .Str(GetFortranParentRef(node));
+        code.Comma().Str(GetFortranIdExpression(node));
+        GenFfiWindowPosSize(code);
+        code.Comma().Str(order_local).Comma().Str(items_local);
+        code.Comma().Str(GetFfiFactoryStyle(code, default_style));
+        code.Str(")");
+        return;
+    }
+
+    // The two scratch arrays must exist before the factory call and be freed after it, so the
+    // rearrange shape brackets the construction statement instead of fitting inside one argument.
+    if (kind == FfiCtorKind::rearrange)
+    {
+        emit_rearrange_prelude();
+    }
+
+    switch (language)
+    {
+        case GenLang::go:
+            // listbox := wx.NewListBox(page.Ptr(), wx.ID_ANY, -1, -1, -1, -1, nil, 0)
+            code.NodeName().Str(" := ").Str(GetGoFactoryName(wx_class)).Str("(");
+            code.Str(GetGoParentRef(node));
+            GenGoWindowIdArg(code);
+            break;
+
+        case GenLang::julia:
+            // listbox = wxListBox(page, KwxFFI.ID_ANY(), -1, -1, -1, -1, 0, C_NULL, 0)
+            code.AddAuto().NodeName().Str(" = ").Str(wx_class).Str("(");
+            code.Str(GetJuliaParentRef(node)).Comma().Str(GetJuliaIdExpression(node));
+            break;
+
+        case GenLang::luajit:
+            // local listbox = wx_classes.wxListBox.Create(page, wx.ID_ANY, -1, -1, -1, -1, nil, 0)
+            code.AddAuto().NodeName().Str(" = wx_classes.").Str(wx_class).Str(".Create(");
+            code.Str(GetLuaJITParentRef(node)).Comma().Str(GetLuaJITIdExpression(node));
+            break;
+
+        case GenLang::fortran:
+            // listbox = wx_list_box_create(page, wxID_ANY(), -1, -1, -1, -1,
+            //     [character(len=1) ::], 0)
+            code.NodeName()
+                .Str(" = ")
+                .Str(MakeIdentifier(wx_class, GenLang::fortran))
+                .Str("_create(")
+                .Str(GetFortranParentRef(node));
+            code.Comma().Str(GetFortranIdExpression(node));
+            break;
+
+        default:  // GenLang::typescript
+            // const listbox = createWxListBox(page.ptr, ID_ANY, -1, -1, -1, -1, 0, null, 0)!;
+            code.Str("const ").NodeName().Str(" = ").Str(GetTypeScriptFactoryName(wx_class));
+            code.Str("(").Str(GetTypeScriptParentRef(node)).Str(", ");
+            if (node->HasValue(prop_id))
+            {
+                code.Add(prop_id);
+            }
+            else
+            {
+                code.Add("wxID_ANY");
+            }
+            break;
+    }
+
+    if (kind == FfiCtorKind::labelled_window)
+    {
+        emit_label();
+    }
+
+    GenFfiWindowPosSize(code);
+
+    if (kind == FfiCtorKind::item_list)
+    {
+        emit_item_args();
+    }
+    else if (kind == FfiCtorKind::rearrange)
+    {
+        emit_rearrange_args();
+    }
+    code.Comma().Str(GetFfiFactoryStyle(code, default_style));
+    code.Str(end_suffix).Str(code.get_traits().stmt_end);
+
+    if (kind == FfiCtorKind::rearrange)
+    {
+        emit_rearrange_epilogue();
+    }
+}
+
+void GenFfiPropertyGridAppend(Code& code, std::string_view property_class)
+{
+    const GenLang language = code.get_language();
+    const Node* node = code.node();
+    const bool is_category = property_class == "wxPropertyCategory";
+
+    // The receiver is the owning wxPropertyGrid. A propGridCategory nests directly under a grid
+    // and a propGridItem may nest under one, so climb to the first non-property ancestor.
+    const Node* grid = node->get_Parent();
+    while (grid && (grid->is_Gen(gen_propGridCategory) || grid->is_Gen(gen_propGridItem)))
+    {
+        grid = grid->get_Parent();
+    }
+    if (grid == nullptr)
+    {
+        // A bare `Append(...)` with no receiver is not parseable in any of the six lanes.
+        code.AddComment("property grid not found for this item");
+        return;
+    }
+    const std::string grid_name = FfiLocalName(grid, language);
+
+    // The receiver is the grid, not a nesting category: `AppendIn` is not exposed on the grid
+    // wrapper in Go and LuaJIT (surface: PropertyGrid.AppendIn missing; only the separate
+    // wxPropertyGridInterface table declares it), so an item nested under a propGridCategory is
+    // appended at top level instead of losing the whole statement. A deliberate deviation from the
+    // C++ path, which calls Append() on the category node's local.
+
+    // The per-language spellings of "create this property" and "append it to the grid".
+    // A category is created with label/name; every other property class is created with the
+    // label, the binding's PG_LABEL name and the property's help text -- the argument list the
+    // C++ path emits. (A non-string value type such as IntProperty would need a typed third
+    // argument; the C++ path does not adapt that either, and no form in the current corpus
+    // exercises it.)
+    const std::string go_create = is_category ? "wx.NewPropertyCategoryWithName(" :
+                                                GetGoFactoryName(std::string(property_class)) + "(";
+    const std::string ts_create = is_category ?
+                                      "createWxPropertyCategoryWithName(" :
+                                      GetTypeScriptFactoryName(std::string(property_class)) + "(";
+    const std::string rust_create = is_category ?
+                                        "PropertyCategory::create_with_name(" :
+                                        GetRustFactoryName(std::string(property_class)) + "::new(";
+    const std::string julia_create =
+        is_category ? "wxPropertyCategory(" : "wx" + std::string(property_class).substr(2) + "(";
+    const std::string lua_create = is_category ?
+                                       "wx_classes.wxPropertyCategory.CreateWithName(" :
+                                       "wx_classes." + std::string(property_class) + ".Create(";
+    const std::string fortran_create =
+        is_category ? "wx_property_category_create_with_name(" :
+                      MakeIdentifier(property_class, GenLang::fortran) + "_create(";
+
+    auto emit_name_arg = [&]()
+    {
+        if (is_category)
+        {
+            code.Comma().QuotedString(prop_label);
+            return;
+        }
+        code.Comma().Str(code.FfiConstant("PG_LABEL"));
+    };
+
+    auto emit_value_arg = [&]()
+    {
+        if (!is_category)
+        {
+            code.Comma().QuotedString(prop_help);
+        }
+    };
+
+    switch (language)
+    {
+        case GenLang::go:
+            // grid.Append(wx.NewStringProperty("Name", wx.PG_LABEL, "").Ptr())
+            // The item's local is never referenced by the generated form, so the call is a bare
+            // statement -- Go rejects a declared-and-unused local, and Append returns
+            // unsafe.Pointer (propertygrid_gen.go:547).
+            code.Str(grid_name).Str(".Append(").Str(go_create);
+            code.QuotedString(prop_label);
+            emit_name_arg();
+            emit_value_arg();
+            code.Str(").Ptr())").Str(code.get_traits().stmt_end);
+            return;
+
+        case GenLang::julia:
+            // propertyGridItem = _kwx_append_property(grid,
+            //     wxStringProperty("Name", KwxFFI.PG_LABEL(), ""))
+            // The creator attaches an owned finalizer (wxstringproperty_gen.jl:20) while the grid
+            // takes the property over on append (wxpropertygrid_gen.jl:133), so going through the
+            // detach helper the Julia file writer emits (gen_julia.cpp) stops the finalizer from
+            // deleting a pointer wxWidgets owns. The create form itself is unchanged.
+            code.AddAuto().NodeName().Str(" = _kwx_append_property(").Str(grid_name).Comma();
+            code.Str(julia_create);
+            code.QuotedString(prop_label);
+            emit_name_arg();
+            emit_value_arg();
+            code.Str(")").Str(")").Str(code.get_traits().stmt_end);
+            return;
+
+        case GenLang::luajit:
+            // local propertyGridItem = grid:Append(wx_classes.wxStringProperty.Create("Name",
+            //     wx.PG_LABEL, ""))
+            code.AddAuto().NodeName().Str(" = ").Str(grid_name).Str(":Append(").Str(lua_create);
+            code.QuotedString(prop_label);
+            emit_name_arg();
+            emit_value_arg();
+            code.Str(")").Str(")").Str(code.get_traits().stmt_end);
+            return;
+
+        case GenLang::rust:
+            // let property_grid_item = grid.append(&StringProperty::new("Name",
+            //     constants::PG_LABEL(), ""));
+            code.Str("let ").NodeName().Str(" = ").Str(grid_name).Str(".append(&").Str(rust_create);
+            code.QuotedString(prop_label);
+            emit_name_arg();
+            emit_value_arg();
+            code.Str(")").Str(")").Str(code.get_traits().stmt_end);
+            return;
+
+        case GenLang::fortran:
+            // propertyGridItem = wx_property_grid_append(grid, &
+            //     wx_string_property_create("Name", wxPG_LABEL(), ""))
+            code.NodeName().Str(" = wx_property_grid_append(").Str(grid_name).Comma();
+            code.Str(fortran_create).QuotedString(prop_label);
+            emit_name_arg();
+            emit_value_arg();
+            code.Str(")").Str(")");
+            return;
+
+        default:  // GenLang::typescript
+            // const propertyGridItem = grid.Append(createWxStringProperty("Name", PG_LABEL,
+            //     "")!.ptr);
+            code.Str("const ").NodeName().Str(" = ").Str(grid_name).Str(".Append(");
+            code.Str(ts_create).QuotedString(prop_label);
+            emit_name_arg();
+            emit_value_arg();
+            // Append takes a Pointer; the creators return `T | null`, so the result is asserted.
+            code.Str(")!.ptr)").Str(code.get_traits().stmt_end);
+            return;
+    }
+}
+
+void GenFfiCall(Code& code, const FfiCallArgs& call, const std::function<void(Code&)>& emit_args)
+{
+    const GenLang language = code.get_language();
+
+    // A support object (the wxArrayString a SetStrings call is given) is named by its own local;
+    // otherwise the receiver is the node itself.
+    auto emit_receiver = [&]()
+    {
+        if (call.receiver.empty())
+        {
+            code.NodeName();
+        }
+        else
+        {
+            code.Str(call.receiver);
+        }
+    };
+
+    switch (language)
+    {
+        case GenLang::fortran:
+            {
+                // Receiver-first module procedure; a subroutine needs `call `, a function result
+                // cannot be discarded, so it lands in the scratch local the Fortran generator
+                // declares (gen_fortran.cpp: ignored_int / ignored_result).
+                const std::string function_name =
+                    std::string(MakeIdentifier(call.wx_class, language)) + "_" +
+                    ConvertToSnakeCase(call.method);
+                if (call.fortran_result == FfiFortranResult::none)
+                {
+                    code.Str("call ").Str(function_name).Str("(");
+                }
+                else if (call.fortran_result == FfiFortranResult::integer)
+                {
+                    code.Str("ignored_int = ").Str(function_name).Str("(");
+                }
+                else
+                {
+                    code.Str("ignored_result = ").Str(function_name).Str("(");
+                }
+                if (call.receiver.empty())
+                {
+                    code.Str(FfiLocalName(code.node(), GenLang::fortran));
+                }
+                else
+                {
+                    code.Str(call.receiver);
+                }
+                code.Str(", ");
+                emit_args(code);
+                code.Str(call.extra_args).Str(")");
+            }
+            break;
+
+        case GenLang::julia:
+            // append(listbox, "cat") -- free function, receiver first, no operator.
+            code.Str(call.julia_method).Str("(");
+            emit_receiver();
+            code.Str(", ");
+            emit_args(code);
+            code.Str(call.extra_args).Str(")");
+            break;
+
+        case GenLang::rust:
+            // listbox.append("cat");
+            emit_receiver();
+            code.Str(".").Str(ConvertToSnakeCase(call.method)).Str("(");
+            emit_args(code);
+            code.Str(call.extra_args).Str(")").Str(code.get_traits().stmt_end);
+            break;
+
+        case GenLang::luajit:
+            // listbox:Append("cat")
+            emit_receiver();
+            code.Str(":").Str(call.method).Str("(");
+            emit_args(code);
+            code.Str(call.extra_args).Str(")").Str(code.get_traits().stmt_end);
+            break;
+
+        default:  // GenLang::go, GenLang::typescript
+            // listbox.Append("cat")
+            emit_receiver();
+            code.Str(".").Str(call.method).Str("(");
+            emit_args(code);
+            code.Str(call.extra_args).Str(")").Str(code.get_traits().stmt_end);
+            break;
+    }
+}
+
 void GenLuaJITSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_sizer)
 {
-    // Every generated LuaJIT local uses the node's own name (get_NodeName), which is what the
-    // fixture ConstructionCode() emits as `NAME = wx_classes.wxXxx.Create(...)` and what the rest
-    // of the form references afterwards. MakeIdentifier() must not be used here: it would respell
+    // Every generated LuaJIT local is named by FfiLocalName(), which is what the fixture
+    // ConstructionCode() emits as `NAME = wx_classes.wxXxx.Create(...)` and what the rest of the
+    // form references afterwards. MakeIdentifier() must not be used here: it would respell
     // deltaSizer as delta_sizer, which no construction line declares.
-    const std::string sizer_name(sizer->get_NodeName(GenLang::luajit));
-    const std::string item_name(item->get_NodeName(GenLang::luajit));
+    const std::string sizer_name(FfiLocalName(sizer, GenLang::luajit));
+    const std::string item_name(FfiLocalName(item, GenLang::luajit));
 
     // A wxStdDialogButtonSizer is a Sizer in kwxLuaJIT (StdDialogButtonSizer -> BoxSizer -> Sizer),
     // so it is appended with AddSizer like any other sizer.
@@ -1193,6 +2538,713 @@ void GenLuaJITSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is
     const int border_size = item->HasValue(prop_borders) ? item->as_int(prop_border_size) : 0;
     add_code.Str(flags).Str(", ").itoa(border_size > 0 ? border_size : 0).Str(", nil)");
     source->writeLine(add_code);
+}
+
+// ---- kwxFFI sizer construction helpers ---------------------------------------------------
+//
+// Appends one flag fragment (already in the language's spelling) to a mask expression. Fortran has
+// no bitwise-or operator, so a second fragment wraps the accumulated expression in ior(); LuaJIT
+// sums its numeric constants; every other language uses `|`.
+static void AppendFfiFlagFragment(std::string& expression, std::string_view fragment,
+                                  GenLang language)
+{
+    if (fragment.empty() || fragment == "0")
+    {
+        return;
+    }
+    if (expression.empty())
+    {
+        expression = std::string(fragment);
+        return;
+    }
+    if (language == GenLang::fortran)
+    {
+        expression = "ior(" + expression + ", " + std::string(fragment) + ")";
+    }
+    else if (language == GenLang::luajit)
+    {
+        expression += " + " + std::string(fragment);
+    }
+    else
+    {
+        expression += " | " + std::string(fragment);
+    }
+}
+
+// The alignment/flags/borders mask a sizer-item call takes, in the language's spelling. Returns an
+// empty string when the item sets no flag at all.
+static std::string BuildFfiSizerItemFlags(const Node* item, GenLang language)
+{
+    // GetFfiFlagExpression() reads only the language off the Code, so one node-less instance is
+    // enough -- and it keeps this helper's `const Node*` parameter (what every caller has).
+    const Code flag_code(nullptr, language);
+    std::string expression;
+    for (const GenEnum::PropName prop: { prop_alignment, prop_flags, prop_borders })
+    {
+        if (!item->HasValue(prop))
+        {
+            continue;
+        }
+        const std::string piece = GetFfiFlagExpression(flag_code, item->as_string(prop));
+        AppendFfiFlagFragment(expression, piece, language);
+    }
+    return expression;
+}
+
+void GenFfiSizerCtorHead(Code& code)
+{
+    const GenLang language = code.get_language();
+    const std::string class_name = GetFfiDeclClass(code.node());
+
+    if (language == GenLang::go)
+    {
+        // grid_sizer := wx.NewGridSizer(rows, cols, vgap, hgap)
+        code.NodeName().Str(" := ").Str(GetGoFactoryName(class_name)).Str("(");
+        return;
+    }
+    if (language == GenLang::typescript)
+    {
+        // const gridSizer = createWxGridSizer(rows, cols, vgap, hgap)!;
+        code.Str("const ").NodeName().Str(" = ").Str(GetTypeScriptFactoryName(class_name)).Str("(");
+        return;
+    }
+    if (language == GenLang::luajit)
+    {
+        // local grid_sizer = wx_classes.wxGridSizer.Create(rows, cols, vgap, hgap)
+        // The facade `wx` module has no GridSizer/WrapSizer table; the class tables live in the
+        // idiomatic master module (kwxffi_idiomatic_gen.lua).
+        code.Str("local ").NodeName().Str(" = wx_classes.").Str(class_name).Str(".Create(");
+        return;
+    }
+    if (language == GenLang::julia)
+    {
+        // grid_sizer = wxGridSizer(rows, cols, vgap, hgap)
+        code.AddAuto().NodeName().Str(" = ").Str(class_name).Str("(");
+        return;
+    }
+    if (language == GenLang::fortran)
+    {
+        // grid_sizer = wx_grid_sizer_create(rows, cols, vgap, hgap)
+        code.NodeName()
+            .Str(" = ")
+            .Str(MakeIdentifier(class_name, GenLang::fortran))
+            .Str("_create(");
+        return;
+    }
+    if (language == GenLang::rust)
+    {
+        // let grid_sizer = GridSizer::new(rows, cols, vgap, hgap);
+        code.Str("let ").NodeName().Str(" = ").Str(GetRustFactoryName(class_name)).Str("::new(");
+    }
+}
+
+void GenFfiSizerCtorTail(Code& code)
+{
+    if (code.is_typescript())
+    {
+        // The factories return `T | null`; the generated forms assert the result non-null, the same
+        // way the box-sizer emitter does.
+        code.Str(")!").Str(code.get_traits().stmt_end);
+        return;
+    }
+    code.Str(")").Str(code.get_traits().stmt_end);
+}
+
+void GenFfiSizerSetMinSize(Code& code, wxSize size)
+{
+    const GenLang language = code.get_language();
+    if (language == GenLang::fortran)
+    {
+        // call wx_sizer_set_min_size(sizer, width, height) -- receiver first (wx_sizer.f90:402).
+        code.Eol()
+            .Str("call wx_sizer_set_min_size(")
+            .NodeName()
+            .Comma()
+            .itoa(size.GetX())
+            .Comma()
+            .itoa(size.GetY())
+            .EndFunction();
+        return;
+    }
+    if (language == GenLang::julia)
+    {
+        // set_min_size!(sizer, width, height)
+        code.Eol()
+            .Str("set_min_size!(")
+            .NodeName()
+            .Comma()
+            .itoa(size.GetX())
+            .Comma()
+            .itoa(size.GetY())
+            .EndFunction();
+        return;
+    }
+    if (language == GenLang::rust)
+    {
+        // sizer.set_min_size(wx::support::Size { width: w, height: h });
+        code.Eol()
+            .NodeName()
+            .Str(".set_min_size(wx::support::Size { width: ")
+            .itoa(size.GetX())
+            .Str(", height: ")
+            .itoa(size.GetY())
+            .Str(" })")
+            .Str(code.get_traits().stmt_end);
+        return;
+    }
+    // Go: sizer.SetMinSize(w, h); LuaJIT: sizer:SetMinSize(w, h); TypeScript: sizer.SetMinSize(w,
+    // h);
+    code.Eol()
+        .NodeName()
+        .Function("SetMinSize(")
+        .itoa(size.GetX())
+        .Comma()
+        .itoa(size.GetY())
+        .EndFunction();
+}
+
+void GenFfiSizerSetEmptyCellSize(Code& code, wxSize size)
+{
+    const GenLang language = code.get_language();
+    if (language == GenLang::fortran)
+    {
+        // call wx_grid_bag_sizer_set_empty_cell_size(sizer, width, height)
+        // (wx_grid_bag_sizer.f90:275)
+        code.Eol()
+            .Str("call wx_grid_bag_sizer_set_empty_cell_size(")
+            .NodeName()
+            .Comma()
+            .itoa(size.GetX())
+            .Comma()
+            .itoa(size.GetY())
+            .EndFunction();
+        return;
+    }
+    if (language == GenLang::julia)
+    {
+        // set_empty_cell_size!(sizer, width, height)
+        code.Eol()
+            .Str("set_empty_cell_size!(")
+            .NodeName()
+            .Comma()
+            .itoa(size.GetX())
+            .Comma()
+            .itoa(size.GetY())
+            .EndFunction();
+        return;
+    }
+    // Go/LuaJIT/TypeScript/Rust all declare SetEmptyCellSize / set_empty_cell_size(int, int).
+    code.Eol()
+        .NodeName()
+        .Function("SetEmptyCellSize(")
+        .itoa(size.GetX())
+        .Comma()
+        .itoa(size.GetY())
+        .EndFunction();
+}
+
+void GenFfiSizerGrowable(Code& code, bool is_row, int idx, int proportion)
+{
+    const GenLang language = code.get_language();
+    const std::string_view member = is_row ? "AddGrowableRow" : "AddGrowableCol";
+
+    if (language == GenLang::fortran)
+    {
+        // call wx_flex_grid_sizer_add_growable_row(sizer, int(idx, c_size_t), proportion)
+        // (wx_flex_grid_sizer.f90:93).
+        code.Str("call wx_flex_grid_sizer_")
+            .Str(is_row ? "add_growable_row(" : "add_growable_col(")
+            .NodeName()
+            .Str(", int(")
+            .itoa(idx)
+            .Str(", kind=c_size_t), ")
+            .itoa(proportion)
+            .EndFunction();
+        return;
+    }
+    if (language == GenLang::julia)
+    {
+        // add_growable_row!(sizer, idx, proportion)
+        code.Str(is_row ? "add_growable_row!(" : "add_growable_col!(")
+            .NodeName()
+            .Comma()
+            .itoa(idx)
+            .Comma()
+            .itoa(proportion)
+            .EndFunction();
+        return;
+    }
+    if (language == GenLang::typescript)
+    {
+        // AddGrowableRow(idx: bigint, proportion: number)
+        code.NodeName()
+            .Str(".")
+            .Str(member)
+            .Str("(BigInt(")
+            .itoa(idx)
+            .Str("), ")
+            .itoa(proportion)
+            .EndFunction();
+        return;
+    }
+    // Go/LuaJIT/Rust: (idx: int/usize/i32, proportion).
+    code.NodeName()
+        .Function(std::string(member) + "(")
+        .itoa(idx)
+        .Comma()
+        .itoa(proportion)
+        .EndFunction();
+}
+
+void GenFfiSizerFlagSetter(Code& code, bool flexible_direction, std::string_view wx_flag)
+{
+    const GenLang language = code.get_language();
+    const std::string expression = GetFfiFlagExpression(code, wx_flag);
+    // `pascal` cannot name a local here: minwindef.h defines it as __stdcall.
+    const std::string_view setter_name =
+        flexible_direction ? "SetFlexibleDirection" : "SetNonFlexibleGrowMode";
+    const std::string_view snake =
+        flexible_direction ? "set_flexible_direction" : "set_non_flexible_grow_mode";
+    const std::string_view fortran_name = flexible_direction ?
+                                              "wx_flex_grid_sizer_set_flexible_direction(" :
+                                              "wx_flex_grid_sizer_set_non_flexible_grow_mode(";
+
+    if (language == GenLang::fortran)
+    {
+        // call wx_flex_grid_sizer_set_flexible_direction(sizer, wxVERTICAL())
+        // (wx_flex_grid_sizer.f90:48)
+        code.Str("call ").Str(fortran_name).NodeName().Comma().Str(expression).EndFunction();
+        return;
+    }
+    if (language == GenLang::julia)
+    {
+        // set_flexible_direction!(sizer, KwxFFI.VERTICAL()) -- the member keeps its trailing '!'.
+        code.Str(snake).Str("!(").NodeName().Comma().Str(expression).EndFunction();
+        return;
+    }
+    if (language == GenLang::rust)
+    {
+        // sizer.set_flexible_direction(constants::VERTICAL());
+        code.NodeName()
+            .Str(".")
+            .Str(snake)
+            .Str("(")
+            .Str(expression)
+            .Str(")")
+            .Str(code.get_traits().stmt_end);
+        return;
+    }
+    // Go/TypeScript: sizer.SetFlexibleDirection(wx.VERTICAL); LuaJIT:
+    // sizer:SetFlexibleDirection(wx.VERTICAL)
+    code.NodeName().Function(std::string(setter_name) + "(").Str(expression).EndFunction();
+}
+
+void GenFfiSizerShowItems(Code& code, bool show)
+{
+    const GenLang language = code.get_language();
+    if (language == GenLang::fortran)
+    {
+        // call wx_sizer_show_items(sizer, .false.) -- receiver first (wx_sizer.f90:170).
+        code.Str("call wx_sizer_show_items(").NodeName().Str(show ? ", .true.)" : ", .false.)");
+        return;
+    }
+    if (language == GenLang::julia)
+    {
+        // show_items!(sizer, false)
+        code.Str("show_items!(").NodeName().Str(show ? ", true)" : ", false)");
+        return;
+    }
+    if (language == GenLang::rust)
+    {
+        // sizer.show_items(false);
+        code.NodeName()
+            .Str(".show_items(")
+            .Str(show ? "true)" : "false)")
+            .Str(code.get_traits().stmt_end);
+        return;
+    }
+    // C++/Python/Ruby keep their own ShowItems() spelling (the True/False literal differs), and
+    // Go/TypeScript/LuaJIT take the boolean directly.
+    code.NodeName().Function("ShowItems(");
+    if (show)
+    {
+        code.True();
+    }
+    else
+    {
+        code.False();
+    }
+    code.EndFunction();
+}
+
+void GenFfiSizerAttachToParent(Code& code)
+{
+    const GenLang language = code.get_language();
+    switch (language)
+    {
+        case GenLang::fortran:
+        case GenLang::go:
+        case GenLang::julia:
+        case GenLang::luajit:
+        case GenLang::rust:
+        case GenLang::typescript:
+            break;
+        default:
+            return;
+    }
+
+    const Node* parent = code.node()->get_Parent();
+    if (parent->is_Sizer() || parent->is_Gen(gen_wxDialog) || parent->is_Gen(gen_PanelForm) ||
+        parent->is_Gen(gen_wxPopupTransientWindow))
+    {
+        // A sizer inside another sizer, or directly under a dialog/panel form, is attached by its
+        // parent's own item/children code -- nothing to emit here.
+        return;
+    }
+
+    if (parent->is_Gen(gen_wxRibbonPanel))
+    {
+        code.ParentName().Function("SetSizerAndFit(").NodeName().EndFunction();
+        return;
+    }
+
+    const bool parent_is_form = parent->is_Form();
+    // Same rule as the box-sizer emitter: a wxCollapsiblePane owns no sizer slot, so its sizer
+    // belongs to the content window GetPane() returns (code.cpp:1209).
+    const bool parent_is_collpane = parent->is_Gen(gen_wxCollapsiblePane);
+    const bool use_and_fit =
+        parent->as_wxSize(prop_size) == wxDefaultSize &&
+        (!parent->is_Type(type_frame_form) || !parent->HasProp(prop_set_sizer_and_fit) ||
+         parent->as_bool(prop_set_sizer_and_fit));
+    // Go, TypeScript and Rust mirror the box-sizer emitter: a form-level sizer takes the plain
+    // SetSizer (the form's own size is already fixed by its constructor), and only a newly
+    // parented container switches to the fit variant. Fortran, Julia and LuaJIT take the
+    // SetSizerAndFit form for a form -- that is what the compiled ports emit.
+    const bool attach_and_fit = !parent_is_form && use_and_fit;
+    const bool fit_for_language =
+        (language == GenLang::go || language == GenLang::typescript || language == GenLang::rust) ?
+            attach_and_fit :
+            use_and_fit;
+
+    // The caller may have already emitted ShowItems() or the growable setters into this same Code,
+    // so the attach statement starts on its own line.
+    code.Eol(eol_if_needed);
+    if (language == GenLang::fortran)
+    {
+        // call wx_window_set_sizer_and_fit(form_window, sizer, .true.) (wx_window.f90:2348) or
+        // call wx_window_set_sizer(form_window, sizer, .true.) (wx_window.f90:2355).
+        code.Str(fit_for_language ? "call wx_window_set_sizer_and_fit(" :
+                                    "call wx_window_set_sizer(");
+        code.Str(parent_is_form ?
+                     GetFortranFormVar(code.node()->get_Form()) :
+                     (parent_is_collpane ? GetFfiContentWindowRef(parent, GenLang::fortran) :
+                                           FfiLocalName(parent, GenLang::fortran)))
+            .Comma()
+            .NodeName()
+            .Str(", .true.)");
+        return;
+    }
+    if (language == GenLang::julia)
+    {
+        // set_sizer_and_fit!(frame, sizer, true) / set_sizer!(frame, sizer, true)
+        code.Str("set_sizer");
+        code.Str(fit_for_language ? "_and_fit!(" : "!(");
+        code.Str(parent_is_form ?
+                     GetJuliaFormVar(code.node()->get_Form()) :
+                     (parent_is_collpane ? GetFfiContentWindowRef(parent, GenLang::julia) :
+                                           FfiLocalName(parent, GenLang::julia)))
+            .Comma()
+            .NodeName()
+            .Str(", true)");
+        return;
+    }
+    if (language == GenLang::luajit)
+    {
+        // frame:SetSizerAndFit(sizer, true) / frame:SetSizer(sizer, true)
+        code.Str(parent_is_form ?
+                     GetLuaJITFormVar(code.node()->get_Form()) :
+                     (parent_is_collpane ? GetFfiContentWindowRef(parent, GenLang::luajit) :
+                                           FfiLocalName(parent, GenLang::luajit)));
+        code.Function(fit_for_language ? "SetSizerAndFit(" : "SetSizer(");
+        code.NodeName().Str(", true)");
+        return;
+    }
+    if (language == GenLang::rust)
+    {
+        // frame.set_sizer_and_fit(&sizer, true); / frame.set_sizer(&sizer, true);
+        code.Str(parent_is_form ?
+                     GetRustFormVar(code.node()->get_Form()) :
+                     (parent_is_collpane ? GetFfiContentWindowRef(parent, GenLang::rust) :
+                                           FfiLocalName(parent, GenLang::rust)));
+        code.Str(fit_for_language ? ".set_sizer_and_fit(&" : ".set_sizer(&");
+        code.NodeName().Str(", true)").Str(code.get_traits().stmt_end);
+        return;
+    }
+    // Go: state.frame.SetSizerAndFit(sizer.Ptr(), true); TypeScript:
+    // frame.SetSizerAndFit(sizer.ptr, true);
+    //
+    // GetPane() returns the raw unsafe.Pointer in Go, so the content window is re-wrapped through
+    // wx.WindowFromPtr() (window_gen.go:11) before the method call; TypeScript uses the
+    // null-asserted wrapper object.
+    if (parent_is_form)
+    {
+        code.Str(language == GenLang::go ? GetGoFormReceiver(code.node()->get_Form()) :
+                                           GetTypeScriptFormVar(code.node()->get_Form()));
+    }
+    else if (language == GenLang::go)
+    {
+        code.Str(parent_is_collpane ?
+                     "wx.WindowFromPtr(" + GetFfiContentWindowRef(parent, GenLang::go) + ")" :
+                     FfiLocalName(parent, GenLang::go));
+    }
+    else
+    {
+        code.Str(parent_is_collpane ? GetFfiContentWindowRef(parent, GenLang::typescript) :
+                                      FfiLocalName(parent, GenLang::typescript));
+    }
+    code.Str(fit_for_language ? ".SetSizerAndFit(" : ".SetSizer(")
+        .NodeName()
+        .Str(language == GenLang::go ? ".Ptr(), true)" : ".ptr, true)")
+        .Str(code.get_traits().stmt_end);
+}
+
+void GenFfiGridBagChild(WriteCode* source, GenLang language, Node* sizer, Node* item,
+                        bool item_is_sizer)
+{
+    const std::string sizer_name(FfiLocalName(sizer, language));
+    const std::string item_name(FfiLocalName(item, language));
+    const std::string flags = BuildFfiSizerItemFlags(item, language);
+    const int border_size = item->HasValue(prop_borders) ? item->as_int(prop_border_size) : 0;
+
+    const std::string row = std::to_string(item->as_int(prop_row));
+    const std::string col = std::to_string(item->as_int(prop_column));
+    const std::string rowspan = std::to_string(item->as_int(prop_rowspan));
+    const std::string colspan = std::to_string(item->as_int(prop_colspan));
+
+    Code add_code(item, language);
+    if (language == GenLang::fortran)
+    {
+        // item = wx_grid_bag_sizer_add_window(gbs, window, row, col, rowspan, colspan, flag,
+        //     border, c_null_ptr) -- a function whose wxsizeritem_t result cannot be discarded.
+        // The fixed `gb_item` local is declared once (gen_fortran.cpp CollectFortranTree).
+        add_code
+            .Str(item_is_sizer ? "gb_item = wx_grid_bag_sizer_add_sizer(" :
+                                 "gb_item = wx_grid_bag_sizer_add_window(")
+            .Str(sizer_name)
+            .Comma()
+            .Str(item_name)
+            .Str(", ")
+            .Str(row)
+            .Str(", ")
+            .Str(col)
+            .Str(", ")
+            .Str(rowspan)
+            .Str(", ")
+            .Str(colspan)
+            .Str(", ")
+            .Str(flags.empty() ? "0" : flags)
+            .Str(", ")
+            .Str(std::to_string(border_size > 0 ? border_size : 0))
+            .Str(", c_null_ptr)");
+        source->writeLine(add_code);
+        return;
+    }
+    if (language == GenLang::julia)
+    {
+        // add_window(gbs, window, row, col, rowspan, colspan, flag, border, C_NULL)
+        // The grid bag members return a wxSizerItem, so the idiomatic spelling carries no trailing
+        // `!` -- unlike wxSizer's add_window!, which returns nothing
+        // (kwxJulia/samples/layout/gridbag_sizer_frame.jl:27 vs quick_mainframe.jl:42).
+        add_code.Str(item_is_sizer ? "add_sizer(" : "add_window(")
+            .Str(sizer_name)
+            .Comma()
+            .Str(item_name)
+            .Str(", ")
+            .Str(row)
+            .Str(", ")
+            .Str(col)
+            .Str(", ")
+            .Str(rowspan)
+            .Str(", ")
+            .Str(colspan)
+            .Str(", ")
+            .Str(flags.empty() ? "0" : flags)
+            .Str(", ")
+            .Str(std::to_string(border_size > 0 ? border_size : 0))
+            .Str(", C_NULL)");
+        source->writeLine(add_code);
+        return;
+    }
+
+    if (language == GenLang::rust)
+    {
+        // gbs.add_window(&window, row, col, rowspan, colspan, flag, border, std::ptr::null_mut());
+        add_code.Str(sizer_name)
+            .Str(item_is_sizer ? ".add_sizer(&" : ".add_window(&")
+            .Str(item_name)
+            .Str(", ")
+            .Str(row)
+            .Str(", ")
+            .Str(col)
+            .Str(", ")
+            .Str(rowspan)
+            .Str(", ")
+            .Str(colspan)
+            .Str(", ")
+            .Str(flags.empty() ? "0" : flags)
+            .Str(", ")
+            .Str(std::to_string(border_size > 0 ? border_size : 0))
+            .Str(", std::ptr::null_mut())")
+            .Str(add_code.get_traits().stmt_end);
+        source->writeLine(add_code);
+        return;
+    }
+
+    // Go: gbs.AddWindow(window.Ptr(), row, col, rowspan, colspan, flag, border, nil)
+    // TypeScript: gbs.AddWindowAt(window.ptr, row, col, rowspan, colspan, flag, border, null)
+    // LuaJIT: gbs:AddWindow(window, row, col, rowspan, colspan, flag, border, nil)
+    const std::string_view member = language == GenLang::typescript ?
+                                        (item_is_sizer ? "AddSizerAt" : "AddWindowAt") :
+                                        (item_is_sizer ? "AddSizer" : "AddWindow");
+    add_code.Str(sizer_name).Function(std::string(member) + "(").Str(item_name);
+    if (language == GenLang::go)
+    {
+        add_code.Str(".Ptr()");
+    }
+    else if (language == GenLang::typescript)
+    {
+        add_code.Str(".ptr");
+    }
+    add_code.Str(", ")
+        .Str(row)
+        .Str(", ")
+        .Str(col)
+        .Str(", ")
+        .Str(rowspan)
+        .Str(", ")
+        .Str(colspan)
+        .Str(", ")
+        .Str(flags.empty() ? "0" : flags)
+        .Str(", ")
+        .Str(std::to_string(border_size > 0 ? border_size : 0))
+        .Str(language == GenLang::go || language == GenLang::luajit ? ", nil)" : ", null)")
+        .Str(add_code.get_traits().stmt_end);
+    source->writeLine(add_code);
+}
+
+void GenFfiGridBagSpacer(Code& code)
+{
+    const GenLang language = code.get_language();
+    const Node* node = code.node();
+    const std::string sizer_name(FfiLocalName(node->get_Parent(), language));
+    const std::string width = std::to_string(node->as_int(prop_width));
+    const std::string height = std::to_string(node->as_int(prop_height));
+    const std::string row = std::to_string(node->as_int(prop_row));
+    const std::string col = std::to_string(node->as_int(prop_column));
+    const std::string rowspan = std::to_string(node->as_int(prop_rowspan));
+    const std::string colspan = std::to_string(node->as_int(prop_colspan));
+    const std::string flags = BuildFfiSizerItemFlags(node, language);
+    const int border_size = node->HasValue(prop_borders) ? node->as_int(prop_border_size) : 0;
+    const std::string flag_text = flags.empty() ? "0" : flags;
+    const std::string border = std::to_string(border_size > 0 ? border_size : 0);
+
+    if (language == GenLang::fortran)
+    {
+        // item = wx_grid_bag_sizer_add_spacer(gbs, w, h, row, col, rowspan, colspan, flag, border,
+        //     c_null_ptr) (wx_grid_bag_sizer.f90:124)
+        code.Str("gb_item = wx_grid_bag_sizer_add_spacer(")
+            .Str(sizer_name)
+            .Str(", ")
+            .Str(width)
+            .Str(", ")
+            .Str(height)
+            .Str(", ")
+            .Str(row)
+            .Str(", ")
+            .Str(col)
+            .Str(", ")
+            .Str(rowspan)
+            .Str(", ")
+            .Str(colspan)
+            .Str(", ")
+            .Str(flag_text)
+            .Str(", ")
+            .Str(border)
+            .Str(", c_null_ptr)");
+        return;
+    }
+    if (language == GenLang::julia)
+    {
+        // add_spacer(gbs, w, h, row, col, rowspan, colspan, flag, border, C_NULL) -- returns a
+        // wxSizerItem, so no trailing `!` (kwxJulia/samples/layout/gridbag_sizer_frame.jl:78).
+        code.Str("add_spacer(")
+            .Str(sizer_name)
+            .Str(", ")
+            .Str(width)
+            .Str(", ")
+            .Str(height)
+            .Str(", ")
+            .Str(row)
+            .Str(", ")
+            .Str(col)
+            .Str(", ")
+            .Str(rowspan)
+            .Str(", ")
+            .Str(colspan)
+            .Str(", ")
+            .Str(flag_text)
+            .Str(", ")
+            .Str(border)
+            .Str(", C_NULL)");
+        return;
+    }
+    if (language == GenLang::rust)
+    {
+        // gbs.add_spacer(w, h, row, col, rowspan, colspan, flag, border, std::ptr::null_mut());
+        code.Str(sizer_name)
+            .Str(".add_spacer(")
+            .Str(width)
+            .Str(", ")
+            .Str(height)
+            .Str(", ")
+            .Str(row)
+            .Str(", ")
+            .Str(col)
+            .Str(", ")
+            .Str(rowspan)
+            .Str(", ")
+            .Str(colspan)
+            .Str(", ")
+            .Str(flag_text)
+            .Str(", ")
+            .Str(border)
+            .Str(", std::ptr::null_mut())")
+            .Str(code.get_traits().stmt_end);
+        return;
+    }
+
+    // Go: gbs.AddSpacer(w, h, row, col, rowspan, colspan, flag, border, nil)
+    // TypeScript: gbs.AddSpacerAt(w, h, row, col, rowspan, colspan, flag, border, null)
+    // LuaJIT: gbs:AddSpacer(w, h, row, col, rowspan, colspan, flag, border, nil)
+    code.Str(sizer_name)
+        .Function(language == GenLang::typescript ? "AddSpacerAt(" : "AddSpacer(")
+        .Str(width)
+        .Str(", ")
+        .Str(height)
+        .Str(", ")
+        .Str(row)
+        .Str(", ")
+        .Str(col)
+        .Str(", ")
+        .Str(rowspan)
+        .Str(", ")
+        .Str(colspan)
+        .Str(", ")
+        .Str(flag_text)
+        .Str(", ")
+        .Str(border)
+        .Str(language == GenLang::go || language == GenLang::luajit ? ", nil)" : ", null)")
+        .Str(code.get_traits().stmt_end);
 }
 
 static void GenStyle(Node* node, wxue::string& code, const char* prefix)

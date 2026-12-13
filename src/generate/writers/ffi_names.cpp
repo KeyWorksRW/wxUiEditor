@@ -10,6 +10,7 @@
 #include <cctype>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 #include "node.h"             // Node class
@@ -120,7 +121,7 @@ std::string MakeIdentifier(std::string_view raw_name, GenLang language)
     return camel;
 }
 
-std::string DefaultVarName(Node* node)
+std::string DefaultVarName(const Node* node)
 {
     const std::string class_name(node->get_DeclName());
     if (class_name == "wxTextCtrl")
@@ -146,13 +147,148 @@ std::string DefaultVarName(Node* node)
     return class_name;
 }
 
-std::string NodeVarName(Node* node, GenLang language)
+std::string NodeVarName(const Node* node, GenLang language)
 {
     if (node->HasValue(prop_var_name) && !node->as_string(prop_var_name).empty())
     {
         return MakeIdentifier(node->as_string(prop_var_name), language);
     }
     return MakeIdentifier(DefaultVarName(node), language);
+}
+
+// The base spelling an emitter writes for a node's wrapper local. Every kwxFFI emitter spells the
+// local with node->get_NodeName(language), except Rust, whose locals Code::NodeName() respells
+// snake_case through NodeVarName(). FfiLocalName() must start from the same base or a construction
+// line and a later reference would disagree.
+static std::string FfiLocalBaseName(const Node* node, GenLang language)
+{
+    if (language == GenLang::rust)
+    {
+        return NodeVarName(node, GenLang::rust);
+    }
+    return std::string(node->get_NodeName(language));
+}
+
+// True for the nodes whose emitted construction declares a wrapper local. A form is the enclosing
+// function, a menu item is appended straight to its menu, and a spacer/submenu emit no object of
+// their own -- reserving a name for them would rename an unrelated control for no reason.
+static bool EmitsFfiLocal(const Node* node)
+{
+    return !node->is_Form() && !node->is_Gen(gen_wxMenuItem) && !node->is_Gen(gen_separator) &&
+           !node->is_Gen(gen_spacer) && !node->is_Gen(gen_submenu);
+}
+
+// Mirrors Node::GenerateUniqueNameFromBase(): strip trailing digits and one trailing '_', then
+// append 2, 3, ... until the candidate is unused.
+static std::string MakeUniqueFfiName(std::string_view base_name,
+                                     const std::unordered_set<std::string>& used)
+{
+    const std::string base(base_name);
+    if (!used.contains(base))
+    {
+        return base;
+    }
+
+    std::string stem(base);
+    while (!stem.empty() && std::isdigit(static_cast<unsigned char>(stem.back())) != 0)
+    {
+        stem.erase(stem.size() - 1, 1);
+    }
+    if (stem.empty())
+    {
+        return base;
+    }
+    if (stem.back() == '_')
+    {
+        stem.erase(stem.size() - 1, 1);
+    }
+    if (stem.empty())
+    {
+        return base;
+    }
+
+    std::string candidate(stem);
+    for (int suffix = 2; used.contains(candidate); ++suffix)
+    {
+        candidate = stem + std::to_string(suffix);
+    }
+    return candidate;
+}
+
+std::string FfiLocalName(const Node* node, GenLang language)
+{
+    if (node == nullptr)
+    {
+        return {};
+    }
+
+    const std::string base_name = FfiLocalBaseName(node, language);
+    // Node::get_Form() is non-const, so walk the parents through the const accessors instead.
+    const Node* form = node;
+    while (form != nullptr && !form->is_Form())
+    {
+        form = form->get_Parent();
+    }
+    if (form == nullptr || form == node)
+    {
+        return base_name;
+    }
+
+    // Pre-order over the form's tree -- the order GenConstruction() emits -- so the first node to
+    // claim a name keeps it and every later duplicate is suffixed. Resolving the same node twice
+    // yields the same name, so a construction line and each later reference agree.
+    std::unordered_set<std::string> used;
+    std::string resolved;
+    bool found_target = false;
+
+    auto walk = [&](const Node* current, auto&& walk_fn) -> void
+    {
+        if (found_target || current == nullptr)
+        {
+            return;
+        }
+
+        if (current == node)
+        {
+            resolved = MakeUniqueFfiName(base_name, used);
+            found_target = true;
+            return;
+        }
+
+        if (current != form && EmitsFfiLocal(current))
+        {
+            used.insert(MakeUniqueFfiName(FfiLocalBaseName(current, language), used));
+        }
+
+        for (const auto& child: current->get_ChildNodePtrs())
+        {
+            walk_fn(child.get(), walk_fn);
+        }
+    };
+
+    walk(form, walk);
+
+    return found_target ? resolved : base_name;
+}
+
+std::string GetFfiDeclClass(Node* node)
+{
+    if (node == nullptr)
+    {
+        return {};
+    }
+    if (node->is_Gen(gen_BookPage) || node->is_Gen(gen_TreePage))
+    {
+        return "wxPanel";
+    }
+    // A 3-state checkbox is a wxCheckBox with wxCHK_3STATE, not a class of its own: kwxFortran has
+    // neither a `check3_state` module nor a `check3state_t` derived type, so the raw decl name made
+    // the generated file `use check3_state` and `type(check3state_t)`, which cannot resolve.
+    if (node->is_Gen(gen_Check3State))
+    {
+        return "wxCheckBox";
+    }
+    return std::string(node->get_DeclName());
 }
 
 std::string GetGoFormReceiver(Node* form)
@@ -162,6 +298,41 @@ std::string GetGoFormReceiver(Node* form)
         return "state.dialog";
     }
     return "state.frame";
+}
+
+std::string GetFfiContentWindowRef(const Node* container, GenLang language)
+{
+    const std::string local = FfiLocalName(container, language);
+    switch (language)
+    {
+        case GenLang::fortran:
+            // A Fortran function result cannot be passed to the polymorphic `class(wxwindow_t)`
+            // parent dummy, so CollapsiblePaneGenerator::SettingsCode() materializes the handle in
+            // `<local>_content` first. This names that local.
+            return local + "_content";
+
+        case GenLang::go:
+            // GetPane() returns unsafe.Pointer (collapsiblepane_gen.go:49), which is exactly what a
+            // wx.NewXxx parent argument declares -- no .Ptr() is appended.
+            return local + ".GetPane()";
+
+        case GenLang::julia:
+            // get_pane(obj) -> wxWindowRef (wxcollapsiblepane_gen.jl:39).
+            return "get_pane(" + local + ")";
+
+        case GenLang::luajit:
+            // M.GetPane(self) -> wxWindow (wxcollapsiblepane_gen.lua:46).
+            return local + ":GetPane()";
+
+        case GenLang::rust:
+            // get_pane(&self) -> Option<Window> (src/collapsible_pane.rs:86); the pane window
+            // always exists once the pane has been created.
+            return local + ".get_pane().unwrap()";
+
+        default:  // GenLang::typescript
+            // GetPane(): wxWindow | null (wxCollapsiblePane_gen.ts:33).
+            return local + ".GetPane()!";
+    }
 }
 
 std::string GetGoParentRef(Node* child)
@@ -177,9 +348,14 @@ std::string GetGoParentRef(Node* child)
     {
         return GetGoFormReceiver(parent) + ".Ptr()";
     }
+    if (parent && parent->is_Gen(gen_wxCollapsiblePane))
+    {
+        // The pane's content window, not the pane: see GetFfiContentWindowRef().
+        return GetFfiContentWindowRef(parent, GenLang::go);
+    }
     if (parent)
     {
-        return std::string(parent->get_NodeName(GenLang::go)) + ".Ptr()";
+        return FfiLocalName(parent, GenLang::go) + ".Ptr()";
     }
     return "nil";
 }
@@ -209,9 +385,14 @@ std::string GetTypeScriptParentRef(Node* child)
     {
         return GetTypeScriptFormVar(parent) + ".ptr";
     }
+    if (parent && parent->is_Gen(gen_wxCollapsiblePane))
+    {
+        // The pane's content window, not the pane: see GetFfiContentWindowRef().
+        return GetFfiContentWindowRef(parent, GenLang::typescript) + ".ptr";
+    }
     if (parent)
     {
-        return std::string(parent->get_NodeName(GenLang::typescript)) + ".ptr";
+        return FfiLocalName(parent, GenLang::typescript) + ".ptr";
     }
     return "null";
 }
@@ -247,11 +428,16 @@ std::string GetJuliaParentRef(Node* child)
     {
         return GetJuliaFormVar(parent);
     }
+    if (parent && parent->is_Gen(gen_wxCollapsiblePane))
+    {
+        // The pane's content window, not the pane: see GetFfiContentWindowRef().
+        return GetFfiContentWindowRef(parent, GenLang::julia);
+    }
     if (parent)
     {
-        // Use the same spelling the emitter writes into the construction line (get_NodeName),
+        // Use the same spelling the emitter writes into the construction line (FfiLocalName),
         // not MakeIdentifier(): a Julia local keeps the form's var_name case (deltaSizer).
-        return std::string(parent->get_NodeName(GenLang::julia));
+        return FfiLocalName(parent, GenLang::julia);
     }
     return "nothing";
 }
@@ -276,10 +462,17 @@ std::string GetFortranParentRef(Node* child)
     {
         return GetFortranFormVar(parent);
     }
+    if (parent && parent->is_Gen(gen_wxCollapsiblePane))
+    {
+        // The handle CollapsiblePaneGenerator::SettingsCode() materialized from
+        // wx_collapsible_pane_get_pane(); a function result cannot go straight into the
+        // polymorphic `class(wxwindow_t)` parent dummy.
+        return GetFfiContentWindowRef(parent, GenLang::fortran);
+    }
     if (parent)
     {
-        // Use the same spelling the emitter writes into the construction line (get_NodeName).
-        return std::string(parent->get_NodeName(GenLang::fortran));
+        // Use the same spelling the emitter writes into the construction line (FfiLocalName).
+        return FfiLocalName(parent, GenLang::fortran);
     }
     return "parent_window";
 }
@@ -306,11 +499,16 @@ std::string GetLuaJITParentRef(Node* child)
     {
         return GetLuaJITFormVar(parent);
     }
+    if (parent && parent->is_Gen(gen_wxCollapsiblePane))
+    {
+        // The pane's content window, not the pane: see GetFfiContentWindowRef().
+        return GetFfiContentWindowRef(parent, GenLang::luajit);
+    }
     if (parent)
     {
-        // Use the same spelling the emitter writes into the construction line (get_NodeName),
+        // Use the same spelling the emitter writes into the construction line (FfiLocalName),
         // not MakeIdentifier(): a LuaJIT local keeps the form's var_name case (deltaSizer).
-        return std::string(parent->get_NodeName(GenLang::luajit));
+        return FfiLocalName(parent, GenLang::luajit);
     }
     return "parent";
 }
@@ -327,9 +525,16 @@ std::string GetRustParentRef(Node* child)
     {
         return "&" + GetRustFormVar(parent);
     }
+    if (parent && parent->is_Gen(gen_wxCollapsiblePane))
+    {
+        // The pane's content window: get_pane() yields the owned Window value, and `&` on that
+        // temporary is valid for the duration of the enclosing construction statement, which is
+        // what the constructors take as `&impl WxWindow`.
+        return "&" + GetFfiContentWindowRef(parent, GenLang::rust);
+    }
     if (parent)
     {
-        return "&" + NodeVarName(parent, GenLang::rust);
+        return "&" + FfiLocalName(parent, GenLang::rust);
     }
     return "&NO_PARENT";
 }

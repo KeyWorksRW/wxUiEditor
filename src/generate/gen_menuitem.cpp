@@ -4,7 +4,7 @@
 // Copyright: Copyright (c) 2020-2026 KeyWorks Software (Ralph Walden)
 // License:   Apache License -- see ../../LICENSE
 /////////////////////////////////////////////////////////////////////////////
-// CR: [12-05-2026]
+// CR: [12-11-2026]
 
 #include <array>  // std::to_array
 #include <cctype>
@@ -342,11 +342,11 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
         if (node->as_string(prop_kind) == "wxITEM_CHECK" ||
             node->as_string(prop_kind) == "wxITEM_RADIO")
         {
-            code.Str("true");
+            code.True();
         }
         else
         {
-            code.Str("false");
+            code.False();
         }
         code.EndFunction();
         return true;
@@ -419,11 +419,11 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
         if (node->as_string(prop_kind) == "wxITEM_CHECK" ||
             node->as_string(prop_kind) == "wxITEM_RADIO")
         {
-            code.Str("true");
+            code.True();
         }
         else
         {
-            code.Str("false");
+            code.False();
         }
         code.EndFunction();
         return true;
@@ -507,11 +507,11 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
         if (node->as_string(prop_kind) == "wxITEM_CHECK" ||
             node->as_string(prop_kind) == "wxITEM_RADIO")
         {
-            code.Str("true");
+            code.True();
         }
         else
         {
-            code.Str("false");
+            code.False();
         }
         code.EndFunction();
         return true;
@@ -594,11 +594,11 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
         if (node->as_string(prop_kind) == "wxITEM_CHECK" ||
             node->as_string(prop_kind) == "wxITEM_RADIO")
         {
-            code.Str("true");
+            code.True();
         }
         else
         {
-            code.Str("false");
+            code.False();
         }
         code.Str(")").Str(code.get_traits().stmt_end);
         return true;
@@ -669,12 +669,17 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
         {
             code.Str("\"\"");
         }
-        code.Str(").ptr, ")
-            .Str(node->as_string(prop_kind) == "wxITEM_CHECK" ||
-                         node->as_string(prop_kind) == "wxITEM_RADIO" ?
-                     "true" :
-                     "false")
-            .EndFunction();
+        code.Str(").ptr, ");
+        if (node->as_string(prop_kind) == "wxITEM_CHECK" ||
+            node->as_string(prop_kind) == "wxITEM_RADIO")
+        {
+            code.True();
+        }
+        else
+        {
+            code.False();
+        }
+        code.EndFunction();
         return true;
     }
 

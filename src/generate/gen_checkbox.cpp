@@ -355,42 +355,328 @@ bool Check3StateGenerator::OnPropertyChange(wxObject* widget, Node* node, NodePr
     return false;
 }
 
+// The four position/size integers every kwxFFI window factory takes. Check3State cannot hand its
+// geometry to the Gen*WindowPosSizeStyleArgs() helpers because those take the style as an argument
+// and fall back to it only when prop_style is unset; this widget must always carry wxCHK_3STATE, so
+// the integers are emitted from here and the style is built separately. The fallbacks match those
+// helpers: -1 when unset, and a child control with no declared size falls back to its minimum_size
+// so it is not constructed at zero size.
+struct Check3StateGeometry
+{
+    std::string pos_x;
+    std::string pos_y;
+    std::string size_width;
+    std::string size_height;
+};
+
+static Check3StateGeometry GetCheck3StateGeometry(Node* node)
+{
+    Check3StateGeometry geometry;
+    const wxPoint position = node->as_wxPoint(prop_pos);
+    if (position == wxDefaultPosition)
+    {
+        geometry.pos_x = "-1";
+        geometry.pos_y = "-1";
+    }
+    else
+    {
+        geometry.pos_x = std::to_string(position.x);
+        geometry.pos_y = std::to_string(position.y);
+    }
+
+    wxSize size = node->as_wxSize(prop_size);
+    if (size == wxDefaultSize && !node->is_Form())
+    {
+        size = node->as_wxSize(prop_minimum_size);
+    }
+    if (size == wxDefaultSize)
+    {
+        geometry.size_width = "-1";
+        geometry.size_height = "-1";
+    }
+    else
+    {
+        geometry.size_width = std::to_string(size.x);
+        geometry.size_height = std::to_string(size.y);
+    }
+
+    return geometry;
+}
+
+// "wxCHK_3STATE" plus whatever the node sets. Each lane's flag helper rewrites the combined mask
+// into that language's spelling (ior(...) for Fortran, ` | ` for Julia and Rust, ` + ` for LuaJIT),
+// so the forced bit cannot be lost. prop_window_style is folded in because CheckBoxGenerator's
+// per-lane helpers express it too.
+static std::string GetCheck3StateStyleFlags(Node* node)
+{
+    std::string flags("wxCHK_3STATE");
+    for (const PropName prop: { prop_style, prop_window_style })
+    {
+        if (!node->HasValue(prop))
+        {
+            continue;
+        }
+        flags += '|';
+        flags += std::string(node->as_string(prop));
+    }
+    return flags;
+}
+
+// The Rect a kwxRust `new_full` builder takes. A declared size is passed through; otherwise
+// `Rect::default()` (all four fields -1) lets wxWidgets pick the size. x/y stay -1 because the
+// widget is positioned by its sizer, exactly as GenRustFormCtor() spells a form's rect. The type is
+// written in full because the generated module does not import `wx::support::Rect`.
+static std::string GetRustRectExpression(const Check3StateGeometry& geometry)
+{
+    if (geometry.size_width == "-1" && geometry.size_height == "-1")
+    {
+        return "wx::support::Rect::default()";
+    }
+    return "wx::support::Rect { x: -1, y: -1, width: " + geometry.size_width +
+           ", height: " + geometry.size_height + " }";
+}
+
+// Applies wxCHK_CHECKED / wxCHK_UNDETERMINED after construction. The operation is the same in every
+// lane but is spelled differently, and kwxRust settles on `set3state_value` with no underscore
+// between the 3 and `state` (check_box.rs:106) -- Code::Function() would produce
+// `set3_state_value`, which no wrapper declares. `wx_constant` is the wx-prefixed name.
+static void EmitCheck3StateValue(Code& code, std::string_view wx_constant)
+{
+    const std::string_view ffi_name = wx_constant.substr(2);
+    if (code.is_fortran())
+    {
+        // wx_check_box_set3state_value(self, state) is a subroutine (wx_check_box.f90:107).
+        code.Str("call wx_check_box_set3state_value(")
+            .NodeName()
+            .Comma()
+            .Str(code.FfiConstant(ffi_name))
+            .EndFunction();
+    }
+    else if (code.is_julia())
+    {
+        // set3state_value!(obj, state) -- receiver first, the void call carries `!`
+        // (wxcheckbox_gen.jl:72).
+        code.Str("set3state_value!(")
+            .NodeName()
+            .Comma()
+            .Str(code.FfiConstant(ffi_name))
+            .EndFunction();
+    }
+    else if (code.is_rust())
+    {
+        code.NodeName()
+            .Str(".set3state_value(")
+            .Str(code.FfiConstant(ffi_name))
+            .Str(")")
+            .Str(code.get_traits().stmt_end);
+    }
+    else if (code.is_ffi())
+    {
+        // Go, LuaJIT and TypeScript spell the member PascalCase and take the value directly.
+        code.NodeName().Function("Set3StateValue(").Str(code.FfiConstant(ffi_name)).EndFunction();
+    }
+    else if (code.is_ruby())
+    {
+        code.NodeName().Str(".set3state_value(").Add(wx_constant).EndFunction();
+    }
+    else
+    {
+        code.NodeName().Function("Set3StateValue(").Add(wx_constant).EndFunction();
+    }
+}
+
 bool Check3StateGenerator::ConstructionCode(Code& code)
 {
-    code.AddAuto().NodeName().CreateClass(false, "wxCheckBox");
-    code.ValidParentName().Comma().as_string(prop_id).Comma().QuotedString(prop_label);
-    code.PosSizeForceStyle("wxCHK_3STATE");
+    if (!code.is_ffi())
+    {
+        code.AddAuto().NodeName().CreateClass(false, "wxCheckBox");
+        code.ValidParentName().Comma().as_string(prop_id).Comma().QuotedString(prop_label);
+        code.PosSizeForceStyle("wxCHK_3STATE");
 
-    return true;
+        return true;
+    }
+
+    // No kwxFFI wrapper has a three-state check box type: the widget is a wxCheckBox carrying
+    // wxCHK_3STATE in its style, so every lane calls that class's factory (wx_check_box.f90:28,
+    // wxcheckbox_gen.jl:3, wxcheckbox_gen.lua:22, checkbox_gen.go:21, check_box.rs:61,
+    // wxCheckBox_gen.ts:65).
+    Node* node = code.node();
+    const Check3StateGeometry geometry = GetCheck3StateGeometry(node);
+    const std::string style_flags = GetCheck3StateStyleFlags(node);
+
+    if (code.is_fortran())
+    {
+        // checkBox2 = wx_check_box_create(page, wxID_ANY(), "My Checkbox", -1, -1, -1, -1,
+        //     wxCHK_3STATE())
+        code.NodeName().Str(" = wx_check_box_create(").Str(GetFortranParentRef(node));
+        code.Comma().Str(GetFortranIdExpression(node)).Comma();
+        if (code.HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Comma().Str(geometry.pos_x).Comma().Str(geometry.pos_y);
+        code.Comma().Str(geometry.size_width).Comma().Str(geometry.size_height);
+        code.Comma().Str(GetFortranFlagExpression(code, style_flags));
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_julia())
+    {
+        // checkBox2 = wxCheckBox(page, KwxFFI.ID_ANY(), "My Checkbox", -1, -1, -1, -1,
+        //     KwxFFI.CHK_3STATE())
+        code.AddAuto().NodeName().Str(" = wxCheckBox(").Str(GetJuliaParentRef(node)).Comma();
+        code.Str(GetJuliaIdExpression(node)).Comma();
+        if (code.HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Comma().Str(geometry.pos_x).Comma().Str(geometry.pos_y);
+        code.Comma().Str(geometry.size_width).Comma().Str(geometry.size_height);
+        code.Comma().Str(GetJuliaFlagExpression(node, style_flags));
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_luajit())
+    {
+        // local checkBox2 = wx_classes.wxCheckBox.Create(page, wx.ID_ANY, "My Checkbox", -1, -1,
+        //     -1, -1, wx.CHK_3STATE)
+        code.AddAuto()
+            .NodeName()
+            .Str(" = wx_classes.wxCheckBox.Create(")
+            .Str(GetLuaJITParentRef(node))
+            .Comma();
+        code.Str(GetLuaJITIdExpression(node)).Comma();
+        if (code.HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Comma().Str(geometry.pos_x).Comma().Str(geometry.pos_y);
+        code.Comma().Str(geometry.size_width).Comma().Str(geometry.size_height);
+        code.Comma().Str(GetLuaJITFlagExpression(node, style_flags));
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_go())
+    {
+        // checkBox2 := wx.NewCheckBox(page.Ptr(), wx.ID_ANY, "My Checkbox", -1, -1, -1, -1,
+        //     wx.CHK_3STATE)
+        code.NodeName()
+            .Str(" := ")
+            .Str(GetGoFactoryName("wxCheckBox"))
+            .Str("(")
+            .Str(GetGoParentRef(node));
+        GenGoWindowIdArg(code);
+        code.Comma();
+        if (code.HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Comma().Str(geometry.pos_x).Comma().Str(geometry.pos_y);
+        code.Comma().Str(geometry.size_width).Comma().Str(geometry.size_height);
+        code.Comma().Add(style_flags);
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_rust())
+    {
+        // let check_box2 = CheckBox::new_full(&page, constants::ID_ANY(), "My Checkbox",
+        //     wx::support::Rect::default(), constants::CHK_3STATE());
+        // The full builder is used because the short `new` hard-codes style 0, which would drop
+        // wxCHK_3STATE.
+        std::string id_name("ID_ANY");
+        if (code.HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY")
+        {
+            id_name = std::string(node->as_string(prop_id));
+            if (id_name.starts_with("wx"))
+            {
+                id_name.erase(0, 2);
+            }
+        }
+        code.Str("let ").NodeName().Str(" = ").Str(GetRustFactoryName("wxCheckBox"));
+        code.Str("::new_full(").Str(GetRustParentRef(node)).Comma();
+        code.Str(code.FfiConstant(id_name)).Comma();
+        if (code.HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Comma()
+            .Str(GetRustRectExpression(geometry))
+            .Comma()
+            .Str(GetRustFlagExpression(node, style_flags))
+            .Str(")")
+            .Str(code.get_traits().stmt_end);
+        return true;
+    }
+
+    if (code.is_typescript())
+    {
+        // const checkBox2 = createWxCheckBox(page.ptr, ID_ANY, createWxString("My Checkbox").ptr,
+        //     -1, -1, -1, -1, CHK_3STATE)!;
+        code.Str("const ").NodeName().Str(" = ").Str(GetTypeScriptFactoryName("wxCheckBox"));
+        code.Str("(").Str(GetTypeScriptParentRef(node)).Str(", ");
+        if (code.HasValue(prop_id))
+        {
+            code.Add(prop_id);
+        }
+        else
+        {
+            code.Add("wxID_ANY");
+        }
+        code.Str(", createWxString(");
+        if (code.HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Str(").ptr");
+        code.Comma().Str(geometry.pos_x).Comma().Str(geometry.pos_y);
+        code.Comma().Str(geometry.size_width).Comma().Str(geometry.size_height);
+        code.Comma().Add(style_flags);
+        code.Str(")!").Str(code.get_traits().stmt_end);
+        return true;
+    }
+
+    // is_ffi() admits only the six lanes handled above.
+    return false;
 }
 
 bool Check3StateGenerator::SettingsCode(Code& code)
 {
-    const auto& state = code.node()->as_string(prop_initial_state);
+    const wxue::string& state = code.node()->as_string(prop_initial_state);
     if (state == "wxCHK_CHECKED")
     {
-        if (code.is_ruby())
-        {
-            // It's so rare for a number to be in a function name, that it's not worth
-            // special-casing Code::Function() to deal with this exception to the
-            // ConvertToSnakeCase() function.
-            code.NodeName().Str(".set3state_value(").Add("wxCHK_CHECKED").EndFunction();
-        }
-        else
-        {
-            code.NodeName().Function("Set3StateValue(").Add("wxCHK_CHECKED").EndFunction();
-        }
+        EmitCheck3StateValue(code, "wxCHK_CHECKED");
     }
     else if (state == "wxCHK_UNDETERMINED")
     {
-        if (code.is_ruby())
-        {
-            code.NodeName().Str(".set3state_value(").Add("wxCHK_UNDETERMINED").EndFunction();
-        }
-        else
-        {
-            code.NodeName().Function("Set3StateValue(").Add("wxCHK_UNDETERMINED").EndFunction();
-        }
+        EmitCheck3StateValue(code, "wxCHK_UNDETERMINED");
     }
 
     return true;

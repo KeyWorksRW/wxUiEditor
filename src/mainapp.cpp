@@ -222,7 +222,7 @@ static void AddRoleUsed(std::vector<std::string>& roles, std::string_view role)
     }
 }
 
-// Derives the role set a node's properties require, per C2 in .private/kwxPlan.md.
+// Derives the role set a node's properties require.
 static std::vector<std::string> GetRolesUsed(Node* node)
 {
     std::vector<std::string> roles;
@@ -385,7 +385,7 @@ static std::string_view GetNodeClass(Node* node)
     return GetFfiClassName(class_name);
 }
 
-// Writes the schema-1 language-neutral IR described by C2 in .private/kwxPlan.md.
+// Writes the schema-1 language-neutral IR.
 static bool WriteUiIr(const wxString& output_path)
 {
     Node* project_node = Project.get_ProjectNode();
@@ -659,7 +659,7 @@ int App::OnRun()
     parser.AddLongOption("dump_ui_ir", "write the project's UI IR and exit", wxCMD_LINE_VAL_STRING,
                          wxCMD_LINE_HIDDEN);
 
-    // Writes the full pair-level capability matrix (.private/kwxSupported.md), then exits.
+    // Writes the full pair-level capability matrix to the path given on the command line, then exits.
     parser.AddLongOption("gen_supported", "write the full kwx supported matrix and exit",
                          wxCMD_LINE_VAL_STRING, wxCMD_LINE_HIDDEN);
 
@@ -768,8 +768,8 @@ int App::OnRun()
     }
 
     // --gen_supported: write the pair-level capability matrix, then exit. It joins the compiled
-    // generator declarations against src/generate/kwx_verified.json, so no project is loaded and
-    // no descriptor directory is required.
+    // generator declarations against the six binding-surface manifests under
+    // C:/rwCode/rwKeyCode/.ttd, so no project is loaded and no descriptor directory is required.
     if (wxString supported_path; parser.Found("gen_supported", &supported_path))
     {
         Project.set_UiAllowed(false);

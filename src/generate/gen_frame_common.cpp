@@ -726,7 +726,24 @@ bool FrameCommon::AfterChildrenCode(Code& code, FrameType /* frame_type */)
             {
                 if (child->as_bool(prop_focus))
                 {
-                    code.NodeName(child).Function("SetFocus(").EndFunction();
+                    if (code.is_fortran())
+                    {
+                        // call wx_window_set_focus(choice) -- the kwxFortran member is a
+                        // subroutine owned by wxWindow taking the receiver first
+                        // (wx_window.f90:2252); the generic NodeName().Function() path emits the
+                        // non-existent `choice_set_focus(...)` expression statement.
+                        code.Str("call wx_window_set_focus(").NodeName(child).EndFunction();
+                    }
+                    else if (code.is_julia())
+                    {
+                        // set_focus!(choice) -- receiver first, void so the `!` stays
+                        // (wxwindow_gen.jl:1555).
+                        code.Str("set_focus!(").NodeName(child).EndFunction();
+                    }
+                    else
+                    {
+                        code.NodeName(child).Function("SetFocus(").EndFunction();
+                    }
                     is_focus_set = true;
                     return;
                 }
@@ -850,15 +867,7 @@ bool FrameCommon::HeaderCode(Code& code, FrameType frame_type)
     }
     code.Comma().Str("wxWindowID id = ").as_string(prop_id);
     code.Comma().Str("const wxString& title = ");
-    const std::string& title = node->as_string(prop_title);
-    if (code.HasValue(prop_title))
-    {
-        code.QuotedString(title);
-    }
-    else
-    {
-        code.Str("wxEmptyString");
-    }
+    code.QuotedString(prop_title);
     code.Comma().Str("const wxPoint& pos = ");
 
     const wxPoint position = node->as_wxPoint(prop_pos);

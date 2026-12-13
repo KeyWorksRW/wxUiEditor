@@ -29,6 +29,31 @@ JuliaCodeGenerator::JuliaCodeGenerator(Node* form_node) :
 {
 }
 
+// True when the form contains a property-grid item/category. Those are the only nodes whose binding
+// creator returns an owned wrapper -- `_wx_attach_finalizer(..., true)` in
+// wxpropertycategory_gen.jl:13 and wxstringproperty_gen.jl:20 -- while wxPropertyGrid takes
+// ownership of the property on append (wxpropertygrid_gen.jl:133). The detach helper is emitted
+// only for a form that actually appends one.
+static bool FormHasGridProperty(const Node* node)
+{
+    if (node == nullptr)
+    {
+        return false;
+    }
+    if (node->is_Gen(gen_propGridItem) || node->is_Gen(gen_propGridCategory))
+    {
+        return true;
+    }
+    for (const auto& child: node->get_ChildNodePtrs())
+    {
+        if (FormHasGridProperty(child.get()))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 void JuliaCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_type,
                                        wxProgressDialog* /* progress */)
 {
@@ -75,6 +100,31 @@ void JuliaCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_type,
         m_source->writeLine("import Base64");
     }
     m_source->writeLine();
+
+    if (FormHasGridProperty(m_form_node))
+    {
+        // A created property is owned by the grid once appended, but its creator attaches an owned
+        // finalizer that would delete a pointer wxWidgets owns -- at the next GC, or at process
+        // exit after the grid is destroyed. Clearing `ptr` right after the successful append is the
+        // "not owned" signal `_wx_attach_finalizer` checks (types_gen.jl:706), and is what the
+        // binding's own propgrid sample does in detach_keep_alive()
+        // (kwxJulia samples/propgrid/propgrid.jl:177). The helper keeps the append statement a
+        // single assignment to the node's local; a repeated definition across two generated forms
+        // is harmless, but the guard mirrors how the binding guards its runtime helpers
+        // (types_gen.jl:703).
+        m_source->writeLine("if !@isdefined(_kwx_append_property)");
+        m_source->Indent();
+        m_source->writeLine("function _kwx_append_property(grid, prop)");
+        m_source->Indent();
+        m_source->writeLine("item = append(grid, prop)");
+        m_source->writeLine("setfield!(prop, :ptr, C_NULL)");
+        m_source->writeLine("return item");
+        m_source->Unindent();
+        m_source->writeLine("end");
+        m_source->Unindent();
+        m_source->writeLine("end");
+        m_source->writeLine();
+    }
 
     // Every wrapper constructor takes the parent as `Union{wxWindow, Nothing}` (a raw handle
     // cannot be converted back into a wrapper object), which is the shape the port's samples

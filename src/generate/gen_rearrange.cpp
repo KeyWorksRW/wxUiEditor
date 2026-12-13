@@ -75,6 +75,22 @@ wxObject* RearrangeCtrlGenerator::CreateMockup(Node* node, wxObject* parent)
 
 bool RearrangeCtrlGenerator::ConstructionCode(Code& code)
 {
+    // Every kwxFFI rearrange-ctrl factory takes two array arguments between the size and the
+    // style: the order (wxArrayInt) and the items (wxArrayString). kwxGO and kwxFortran accept an
+    // empty value in place of each (nil / a freshly created array object); kwxJulia's dummies are
+    // `Union{..., Nothing}`, so `nothing` is the empty array; kwxLuaJIT and kwxTypeScript take
+    // null; kwxRust's builder takes `&impl WxArrayInt`/`&impl WxArrayString`
+    // (rearrange_ctrl.rs:55/61), so it passes fresh arrays.
+    if (code.is_ffi())
+    {
+        // prop_type is the control's own selection style; wxLB_SINGLE is the wrapper default and
+        // contributes no flags (the C++ path below treats it the same way).
+        const std::string reorder_type = code.node()->as_string(prop_type);
+        GenFfiWindowCtor(code, "wxRearrangeCtrl", FfiCtorKind::rearrange,
+                         reorder_type == "wxLB_SINGLE" ? "0" : reorder_type);
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass();
     code.ValidParentName().Comma().as_string(prop_id);
     code.Comma().Pos().Comma().WxSize();
@@ -119,6 +135,16 @@ bool RearrangeCtrlGenerator::ConstructionCode(Code& code)
 
 bool RearrangeCtrlGenerator::SettingsCode(Code& code)
 {
+    // The FFI items are appended through `GetList()`: kwxGO returns an unsafe.Pointer, kwxRust an
+    // `Option<RearrangeList>`, and kwxFortran publishes only `wx_rearrange_list_check` from
+    // wx_rearrange_list.f90 (`append`/`set_string_selection` are not wrapped), so the chained C++
+    // form cannot be expressed and the items are instead passed to the constructor, which every
+    // binding's factory accepts.
+    if (code.is_ffi())
+    {
+        return true;
+    }
+
     if (code.IsTrue(prop_focus))
     {
         auto* form = code.node()->get_Form();

@@ -114,8 +114,29 @@ namespace gen_typescript_detail
             return;
         }
 
-        if (name.starts_with("createWx") || name == "getPtr" || name == "kwx" ||
-            name == "exitMainLoop")
+        if (name.starts_with("createWx") || name.starts_with("wrapWx") || name == "getPtr" ||
+            name == "kwx" || name == "exitMainLoop")
+        {
+            kwx_names.emplace(name);
+            return;
+        }
+
+        // The two wx string constants the widget factories take are mixed case
+        // (FileSelectorDefaultWildcardStr, DirDialogDefaultFolderStr), so IsConstantName() below
+        // rejects them even though kwx_constants_gen.ts exports each as a `const`. Matched by exact
+        // name so an ordinary camelCase local ending in "Str" is never imported.
+        if (name == "FileSelectorDefaultWildcardStr" || name == "DirDialogDefaultFolderStr")
+        {
+            kwx_names.emplace(name);
+            return;
+        }
+
+        // wxGrid's selection modes are mixed-case constants too (kwx_constants_gen.ts:1577
+        // `export const GridSelectCells`), and wxGrid's emitter passes one as CreateGrid()'s third
+        // argument. Matched by exact name: a general mixed-case rule would import every PascalCase
+        // method the body calls (`.CreateGrid`, `.AddWindow`).
+        if (name == "GridSelectCells" || name == "GridSelectColumns" || name == "GridSelectRows" ||
+            name == "GridSelectRowsOrColumns" || name == "GridSelectNone")
         {
             kwx_names.emplace(name);
             return;
@@ -335,14 +356,24 @@ void TypeScriptCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_t
     // kwxTypeScript's Bind takes a native closure pointer, not a JavaScript function: build a
     // Callback trampoline, wrap it with createWxClosure, then bind that pointer. The handler ends
     // the main loop on a close request, which is what the samples do.
+    //
+    // Callback's first argument must be a generated CallbackDefinition, not a hand-built shape:
+    // it carries the `key` naming the native thunk (kwx_platform.ts:243-266).
+    // `SetOnProcessEventWithData` is declared only on kwxFrame_Hooks
+    // (kwx_hook_signatures_gen.ts:179) -- kwxDialog_Hooks carries the transfer-data hooks -- so
+    // the frame table is the one shape a close handler can install for any form.
     const NodeEvent* close_event = m_form_node->get_Event("wxEVT_CLOSE_WINDOW");
     std::string close_handler;
     if (close_event)
     {
         close_handler = "on" + info.pascal_name + "Close";
-        body_writer.writeLine(wxue::string("const closeCallback = new Callback({ parameters: ")
-                              << "[\"pointer\", \"pointer\", \"pointer\"], result: \"void\" }, "
-                              << close_handler << ")");
+        body_writer.writeLine(
+            "const closeCallback = new Callback(kwxFrame_Hooks.SetOnProcessEventWithData, () =>");
+        body_writer.writeLine("{");
+        body_writer.Indent();
+        body_writer.writeLine("exitMainLoop();");
+        body_writer.Unindent();
+        body_writer.writeLine("});");
         body_writer.writeLine("const closeClosure = createWxClosure(closeCallback.pointer, null)!");
         body_writer.writeLine(wxue::string(form_var) << ".Bind(ID_ANY, ID_ANY, EVT_CLOSE_WINDOW, "
                                                      << "closeClosure.ptr)");
@@ -356,7 +387,11 @@ void TypeScriptCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_t
     platform_names.emplace("Pointer");
     if (!close_handler.empty())
     {
-        // The handler body is emitted below the entry function, outside the scanned text.
+        // The generated hook table is not a createWx*/wx[A-Z]* identifier, so the body scan skips
+        // it; the close trampoline is the only place it appears.
+        kwx_names.emplace("kwxFrame_Hooks");
+        // exitMainLoop() is called from the inline trampoline the body already contains, but keep
+        // the explicit import so the name is imported even if the scan skips the arrow body.
         kwx_names.emplace("exitMainLoop");
     }
 
@@ -383,19 +418,6 @@ void TypeScriptCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_t
     m_source->writeLine("return " + form_var + ";");
     m_source->Unindent();
     m_source->writeLine("}");
-
-    if (!close_handler.empty())
-    {
-        m_source->writeLine();
-        m_source->writeLine(wxue::string("function ")
-                            << close_handler
-                            << "(_closureFun: Pointer, _data: Pointer, _eventPtr: Pointer): void");
-        m_source->writeLine("{");
-        m_source->Indent();
-        m_source->writeLine("exitMainLoop();");
-        m_source->Unindent();
-        m_source->writeLine("}");
-    }
 
     m_source->ResetIndent();
 }

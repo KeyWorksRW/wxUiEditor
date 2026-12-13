@@ -208,11 +208,15 @@ Code& Code::PosSizeForceStyle(wxue::string_view force_style, bool uses_def_valid
 
 Code& Code::Style(const char* prefix, wxue::string_view force_style)
 {
-    auto add_separator = [this](bool& style_set)
+    // Lua has no bitwise-or operator, so its flag mask is a sum (`wx.EXPAND + wx.ALL`). The
+    // LuaJIT emitter's own flag helpers already join with '+'; this shared path is what every
+    // class that still goes through PosSizeFlags()/Style() uses, so it must agree.
+    const std::string_view separator = is_luajit() ? " + " : "|";
+    auto add_separator = [this, separator](bool& style_set)
     {
         if (style_set)
         {
-            *this += '|';
+            *this += separator;
         }
     };
 
@@ -268,6 +272,7 @@ Code& Code::Style(const char* prefix, wxue::string_view force_style)
             {
                 const wxue::ViewVector multistr(m_node->as_constant(prop_style, prefix), "|",
                                                 wxue::TRIM::both);
+                bool is_first_piece = true;
                 for (auto& iter: multistr)
                 {
                     if (iter.empty())
@@ -275,7 +280,14 @@ Code& Code::Style(const char* prefix, wxue::string_view force_style)
                         continue;
                     }
 
-                    add_separator(style_set);
+                    // The separator belongs *between* pieces, not before the first one. The
+                    // enclosing scope may already have set style_set for an earlier group (a tab
+                    // position, say), and that group's separator was emitted above.
+                    if (!is_first_piece)
+                    {
+                        *this += separator;
+                    }
+                    is_first_piece = false;
 
                     if (iter.is_sameprefix("wx"))
                     {
@@ -286,7 +298,6 @@ Code& Code::Style(const char* prefix, wxue::string_view force_style)
                     {
                         *this += iter;
                     }
-                    style_set = true;
                 }
             }
         }

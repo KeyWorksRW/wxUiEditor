@@ -7,6 +7,9 @@
 
 #include <wx/splitter.h>  // Base header for wxSplitterWindow
 
+#include <string>
+
+#include "code.h"           // Code -- Helper class for generating code
 #include "gen_common.h"     // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"  // Common XRC generating functions
 #include "mockup_parent.h"  // Top-level MockUp Parent window
@@ -172,6 +175,21 @@ void SplitterWindowGenerator::AfterCreation(wxObject* wxobject, wxWindow* /*wxpa
 
 bool SplitterWindowGenerator::ConstructionCode(Code& code)
 {
+    // wxSplitterWindow constructs through the plain-window factory shape: wx_splitter_window_create
+    // (wx_splitter_window.f90:56), wxSplitterWindow (wxsplitterwindow_gen.jl:3),
+    // wx_classes.wxSplitterWindow.Create (wxsplitterwindow_gen.lua:22), wx.NewSplitterWindow
+    // (splitterwindow_gen.go:25), SplitterWindow::new_full (src/splitter_window.rs:62) and
+    // createWxSplitterWindow (wxSplitterWindow_gen.ts:124). Without this branch the native shape
+    // reached Fortran and Julia with an empty parent argument.
+    //
+    // prop_style already carries the declared default wxSP_3D, so the helper's own default is "0"
+    // (GetFfiFactoryStyle() would otherwise emit the same bit twice).
+    if (code.is_ffi())
+    {
+        GenFfiWindowCtor(code, "wxSplitterWindow", FfiCtorKind::plain_window, "0");
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass();
     code.ValidParentName().Comma().as_string(prop_id);
     code.PosSizeFlags();
@@ -181,7 +199,53 @@ bool SplitterWindowGenerator::ConstructionCode(Code& code)
 
 bool SplitterWindowGenerator::SettingsCode(Code& code)
 {
-    Node* node = code.node();
+    const Node* node = code.node();
+
+    if (code.is_ffi())
+    {
+        bool has_statement = false;
+        const auto begin_statement = [&]()
+        {
+            if (has_statement)
+            {
+                code.Eol(eol_if_needed);
+            }
+            has_statement = true;
+        };
+
+        if (node->HasValue(prop_sashgravity) && node->as_string(prop_sashgravity) != "0")
+        {
+            // The gravity dummy is c_double in Fortran (wx_splitter_window.f90:200), so the literal
+            // carries the kind suffix -- the compiled port spells `0.8_c_double`.
+            begin_statement();
+            std::string gravity = std::string(node->as_string(prop_sashgravity));
+            if (code.is_fortran())
+            {
+                gravity += "_c_double";
+            }
+            GenFfiCall(code, { "wxSplitterWindow", "SetSashGravity", "set_sash_gravity!" },
+                       [&](Code& call)
+                       {
+                           call.Str(gravity);
+                       });
+        }
+
+        // SetSashSize is not declared by any of the six bindings (the surface manifest reports it
+        // missing on wxSplitterWindow and its bases), so the property is dropped rather than
+        // emitted as a call that does not exist.
+
+        if (node->HasValue(prop_min_pane_size) && node->as_string(prop_min_pane_size) != "0")
+        {
+            begin_statement();
+            GenFfiCall(code, { "wxSplitterWindow", "SetMinimumPaneSize", "set_minimum_pane_size!" },
+                       [&](Code& call)
+                       {
+                           call.as_string(prop_min_pane_size);
+                       });
+        }
+
+        return has_statement;
+    }
 
     if (node->HasValue(prop_sashgravity) && node->as_string(prop_sashgravity) != "0")
     {

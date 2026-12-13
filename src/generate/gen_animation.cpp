@@ -4,12 +4,14 @@
 // Copyright: Copyright (c) 2020-2025 KeyWorks Software (Ralph Walden)
 // License:   Apache License -- see ../../LICENSE
 /////////////////////////////////////////////////////////////////////////////
+// CR: [12-11-2026]
 
 #include <wx/animate.h>          // wxAnimation and wxAnimationCtrl
 #include <wx/generic/animate.h>  // wxGenericAnimationCtrl
 #include <wx/scopedptr.h>        // wxScopedPtr: scoped smart pointer class
 
 #include "code.h"                               // Code -- Helper class for generating code
+#include "ffi_names.h"                          // GetFortranParentRef / GetTypeScriptParentRef
 #include "gen_common.h"                         // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"                      // Common XRC generating functions
 #include "image_gen.h"                          // Functions for generating embedded images
@@ -67,11 +69,116 @@ wxObject* AnimationGenerator::CreateMockup(Node* node, wxObject* parent)
 
 bool AnimationGenerator::ConstructionCode(Code& code)
 {
+    // The six kwxFFI lanes construct through their own factory. Every lane declares a
+    // no-animation constructor and a separate `...WithAnimation` one, and `wxNullAnimation` is
+    // unbound in Rust and TypeScript, so the no-animation factory is what the C++ emitter's
+    // `wxNullAnimation` form corresponds to:
+    //   - Fortran: wx_animation_ctrl_create(parent, id, x, y, w, h, style)
+    //     (wx_animation_ctrl.f90:68)
+    //   - Julia: wxAnimationCtrl(parent, id, x, y, w, h, style) (wxanimationctrl_gen.jl:3)
+    //   - LuaJIT: wx_classes.wxAnimationCtrl.Create(...) (wxanimationctrl_gen.lua:22)
+    //   - Go: wx.NewAnimationCtrl(...) (animationctrl_gen.go:43)
+    //   - Rust: AnimationCtrl::new_full(&parent, id, x, y, w, h, style) (animation_ctrl.rs:81)
+    //   - TypeScript: createWxAnimationCtrl(...) (wxAnimationCtrl_gen.ts:86)
+    //
+    // The generic variant (`use_generic`) is deliberately not honored: its wrapper shapes diverge
+    // per lane (Rust takes Point/Size plus a name, Fortran a c_long style plus a name, TypeScript a
+    // bigint style plus a name) and the property is a hidden compatibility flag that only
+    // LoadProject can set -- see src/xml/widgets.xml:36.
+    if (code.is_ffi())
+    {
+        if (code.is_fortran())
+        {
+            code.NodeName()
+                .Str(" = wx_animation_ctrl_create(")
+                .Str(GetFortranParentRef(code.node()));
+            code.Comma().Str(GetFortranIdExpression(code.node()));
+            GenFortranWindowPosSizeStyleArgs(code, "0");
+            code.EndFunction();
+            return true;
+        }
+
+        if (code.is_julia())
+        {
+            code.AddAuto()
+                .NodeName()
+                .Str(" = wxAnimationCtrl(")
+                .Str(GetJuliaParentRef(code.node()))
+                .Comma();
+            code.Str(GetJuliaIdExpression(code.node()));
+            GenJuliaWindowPosSizeStyleArgs(code, "0");
+            code.EndFunction();
+            return true;
+        }
+
+        if (code.is_luajit())
+        {
+            code.AddAuto()
+                .NodeName()
+                .Str(" = wx_classes.wxAnimationCtrl.Create(")
+                .Str(GetLuaJITParentRef(code.node()))
+                .Comma();
+            code.Str(GetLuaJITIdExpression(code.node()));
+            GenLuaJITWindowPosSizeStyleArgs(code, "0");
+            code.EndFunction();
+            return true;
+        }
+
+        if (code.is_go())
+        {
+            code.NodeName()
+                .Str(" := ")
+                .Str(GetGoFactoryName("wxAnimationCtrl"))
+                .Str("(")
+                .Str(GetGoParentRef(code.node()));
+            GenGoWindowIdArg(code);
+            GenGoWindowPosSizeStyleArgs(code, "0");
+            code.EndFunction();
+            return true;
+        }
+
+        if (code.is_rust())
+        {
+            code.Str("let ").NodeName().Str(" = AnimationCtrl::new_full(");
+            code.Str(GetRustParentRef(code.node())).Comma().Str(GetRustIdExpression(code.node()));
+            GenRustWindowXywh(code);
+            code.Comma()
+                .Str(GetFfiFactoryStyle(code, "0"))
+                .Str(")")
+                .Str(code.get_traits().stmt_end);
+            return true;
+        }
+
+        code.Str("const ")
+            .NodeName()
+            .Str(" = ")
+            .Str(GetTypeScriptFactoryName("wxAnimationCtrl"))
+            .Str("(")
+            .Str(GetTypeScriptParentRef(code.node()))
+            .Str(", ");
+        if (code.HasValue(prop_id))
+        {
+            code.Add(prop_id);
+        }
+        else
+        {
+            code.Add("wxID_ANY");
+        }
+        GenTypeScriptWindowPosSizeStyleArgs(code, "0", false);
+        code.Str(")!").Str(code.get_traits().stmt_end);
+        return true;
+    }
+
     if (code.get_language() == GenLang::ruby)
     {
         // wxRuby3 1.0.0 doesn't support the generic version of wxAnimationCtrl
         code.AddAuto().NodeName().CreateClass();
         code.ValidParentName().Comma().as_string(prop_id).Comma().CheckLineLength();
+
+        // The animation argument is mandatory here: the comma above is emitted unconditionally, so
+        // skipping the argument when prop_animation is unset truncates the call at the comma and
+        // ruby rejects the file at parse time. The no-animation form pairs with the C++
+        // wxNullAnimation argument.
         if (code.HasValue(prop_animation))
         {
             bool found_embedded = false;
@@ -89,8 +196,13 @@ bool AnimationGenerator::ConstructionCode(Code& code)
             {
                 code.Str("Wx::Animation.new");
             }
-            code.PosSizeFlags();
         }
+        else
+        {
+            // AddRubyConstant maps this to Wx::NULL_ANIMATION (wxRuby3 defines it).
+            code.Add("wxNullAnimation");
+        }
+        code.PosSizeFlags();
     }
     else
     {
@@ -108,7 +220,11 @@ bool AnimationGenerator::ConstructionCode(Code& code)
         code.PosSizeFlags();
     }
 
-    if (code.HasValue(prop_inactive_bitmap))
+    // The inactive bitmap and the animation itself are materialized from an image/embedded file, and
+    // every kwxFFI SetInactiveBitmap / SetAnimation takes a wrapper bitmap or animation handle that
+    // no lane can build from a property string. Emitting the bare member call would produce a
+    // no-argument call the wrapper does not declare, so both are C++/Python/Ruby only.
+    if (!code.is_ffi() && code.HasValue(prop_inactive_bitmap))
     {
         code.Eol(eol_if_needed).NodeName().Function("SetInactiveBitmap(");
         if (code.is_cpp())
@@ -137,7 +253,7 @@ bool AnimationGenerator::ConstructionCode(Code& code)
         code.EndFunction();
     }
 
-    if (code.HasValue(prop_animation))
+    if (!code.is_ffi() && code.HasValue(prop_animation))
     {
         code.Eol().OpenBrace();
         if (code.is_cpp())
@@ -223,7 +339,24 @@ bool AnimationGenerator::SettingsCode(Code& code)
 {
     if (code.IsTrue(prop_play))
     {
-        code.NodeName().Function("Play(").EndFunction();
+        // Play() takes no argument, and GenFfiCall() requires at least one (Julia and Fortran place
+        // the receiver inside the parenthesis), so the four spellings are emitted directly.
+        if (code.is_fortran())
+        {
+            // wx_animation_ctrl_play() returns a logical, so the result is captured in the scratch
+            // local the Fortran generator declares (wx_animation_ctrl.f90:132).
+            code.Str("ignored_result = wx_animation_ctrl_play(").NodeName().Str(")");
+        }
+        else if (code.is_julia())
+        {
+            // play(obj) -- a Bool-returning free function, so it carries no `!`
+            // (wxanimationctrl_gen.jl:79).
+            code.Str("play(").NodeName().Str(")");
+        }
+        else
+        {
+            code.NodeName().Function("Play(").EndFunction();
+        }
     }
     return true;
 }

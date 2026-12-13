@@ -4,7 +4,7 @@
 // Copyright: Copyright (c) 2022-2026 KeyWorks Software (Ralph Walden)
 // License:   Apache License -- see ../../LICENSE
 /////////////////////////////////////////////////////////////////////////////
-// CR: [11-15-2026]
+// CR: [12-11-2026]
 
 /*
 
@@ -30,7 +30,7 @@
 
 #include "code.h"
 
-#include "ffi_names.h"                          // GetGoParentRef
+#include "ffi_names.h"                          // GetGoParentRef, FfiLocalName
 #include "image_gen.h"                          // Functions for generating embedded images
 #include "node.h"                               // Node class
 #include "project_handler.h"                    // ProjectHandler class
@@ -56,6 +56,8 @@ const view_map g_map_python_const_prefix
     { "wxSTC_", "wx.stc."},
     { "wxWIZARD_", "wx.adv."},
     { "wxGRID_", "wx.grid."},
+    { "wxAC_", "wx.adv."},
+    { "wxNullAnimation", "wx.adv."},
 
     { "wxEVT_DATAVIEW_", "wx.dataview."},
     { "wxEVT_TREELIST_", "wx.dataview." },
@@ -80,7 +82,7 @@ const view_map g_map_python_prefix
     { "wxCommandLinkButton",    "wx.adv."},
     { "wxDatePickerCtrl",       "wx.adv."},
     { "wxEditableListBox",      "wx.adv."},
-    { "wxGeneriRcAnimationCtrl", "wx.adv."},
+    { "wxGenericAnimationCtrl", "wx.adv."},
     { "wxHtmlWindow",           "wx.html."},
     { "wxSimpleHtmlListBox",    "wx.html."},
     { "wxHyperlinkCtrl",        "wx.adv."},
@@ -886,6 +888,14 @@ std::string Code::FfiConstant(std::string_view name) const
             // 800-odd constant functions); samples spell them `KwxFFI.ID_ANY()`.
             return "KwxFFI." + std::string(name) + "()";
         case GenLang::fortran:
+            // Every control constant is exported with the `wx` prefix (wxEXPAND, wxALL,
+            // wxCHB_DEFAULT, wxID_ANY). CP_DEFAULT_STYLE and CP_NO_TLW_RESIZE are the two
+            // exceptions -- kwxFortran declares them unprefixed (kwxffi_global.f90:2699/2704),
+            // so prefixing them yields a name the binding does not export.
+            if (name == "CP_DEFAULT_STYLE" || name == "CP_NO_TLW_RESIZE")
+            {
+                return std::string(name) + "()";
+            }
             return "wx" + std::string(name) + "()";
         case GenLang::rust:
             // Events live in `wx::events`; every other constant in `wx::constants`. Both
@@ -1045,12 +1055,14 @@ Code& Code::NodeName(Node* node)
         node = m_node;
     }
     const std::string_view node_name = node->get_NodeName(get_language());
-    if (is_rust())
+    if (is_ffi())
     {
-        // kwxRust locals are snake_case (deltaSizer -> delta_sizer), which is what the wrapper's
-        // good form uses. Rust is the only FFI language whose locals are respelled, so this mapping
-        // stays here rather than in Node::get_NodeName().
-        *this += NodeVarName(node, GenLang::rust);
+        // Every kwx lane writes one function scope, so two nodes sharing a default `var_name`
+        // (every wxStaticText is `m_staticText`) would redeclare the same local. FfiLocalName()
+        // resolves the name once, in emission order, so a construction line and every later
+        // reference agree. This also supplies Rust's snake_case respelling, replacing the
+        // language-specific branch that used to sit here.
+        *this += FfiLocalName(node, get_language());
         return *this;
     }
     if (is_python())

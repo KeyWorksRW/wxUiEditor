@@ -8,6 +8,7 @@
 #include <wx/editlbox.h>  // ListBox with editable items
 
 #include "gen_common.h"     // GeneratorLibrary -- Generator classes
+#include "ffi_names.h"      // FfiLocalName
 #include "gen_xrc_utils.h"  // Common XRC generating functions
 #include "node.h"           // Node class
 #include "pugixml.hpp"      // xml read/write/create/process
@@ -34,6 +35,16 @@ wxObject* EditListBoxGenerator::CreateMockup(Node* node, wxObject* parent)
 
 bool EditListBoxGenerator::ConstructionCode(Code& code)
 {
+    // Every kwxFFI editable-listbox factory takes the label between the id and the position
+    // (editablelistbox_gen.go:21, wxeditablelistbox_gen.jl:3, wxeditablelistbox_gen.lua:22,
+    // wx_editable_list_box.f90:30); kwxRust's builder is `new(parent, label)` /
+    // `new_full(parent, id, label, rect, style)` (editable_list_box.rs:56/63).
+    if (code.is_ffi())
+    {
+        GenFfiWindowCtor(code, "wxEditableListBox", FfiCtorKind::labelled_window);
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass();
     code.ValidParentName().Comma().as_string(prop_id).Comma().QuotedString(prop_label);
     code.PosSizeFlags();
@@ -46,6 +57,112 @@ bool EditListBoxGenerator::SettingsCode(Code& code)
     if (code.HasValue(prop_contents))
     {
         auto array = code.node()->as_ArrayString(prop_contents);
+        if (code.is_ffi())
+        {
+            // SetStrings takes a wxArrayString handle in every binding, so the items are built
+            // into a real array object first: kwxGO SetStrings(unsafe.Pointer), kwxLuaJIT
+            // SetStrings(strings), kwxTypeScript SetStrings(Pointer), kwxRust
+            // set_strings(&impl WxArrayString), kwxJulia set_strings!(obj, wxArrayStringBase) and
+            // kwxFortran wx_editable_list_box_set_strings(self, wxarraystring_t). A Lua/JS array
+            // literal is not accepted by any of them. The array local is `<node>_items` so several
+            // editable listboxes in one form cannot collide.
+            const std::string items_local =
+                FfiLocalName(code.node(), code.get_language()) + "_items";
+
+            if (code.is_fortran())
+            {
+                // Fortran requires every local declared before the first statement, so the BLOCK
+                // construct scopes the array handle instead of extending the subroutine's
+                // declaration block.
+                code.Eol(eol_if_needed);
+                code.Str("block")
+                    .Eol()
+                    .Tab()
+                    .Str("type(wxarraystring_t) :: ")
+                    .Str(items_local)
+                    .Eol()
+                    .Tab()
+                    .Str(items_local)
+                    .Str(" = wx_array_string_create()");
+                for (const auto& iter: array)
+                {
+                    code.Eol().Tab();
+                    GenFfiCall(
+                        code,
+                        { "wxArrayString", "Add", "add!", {}, FfiFortranResult::none, items_local },
+                        [&](Code& call)
+                        {
+                            call.QuotedString(iter);
+                        });
+                }
+                code.Eol()
+                    .Tab()
+                    .Str("call wx_editable_list_box_set_strings(")
+                    .NodeName()
+                    .Str(", ")
+                    .Str(items_local)
+                    .Str(")")
+                    .Eol()
+                    .Str("end block");
+                return true;
+            }
+
+            code.Eol(eol_if_needed);
+            switch (code.get_language())
+            {
+                case GenLang::go:
+                    code.Str(items_local).Str(" := wx.NewArrayString()");
+                    break;
+                case GenLang::julia:
+                    code.Str(items_local).Str(" = wxArrayString()");
+                    break;
+                case GenLang::luajit:
+                    code.Str("local ").Str(items_local).Str(" = wx_classes.wxArrayString.Create()");
+                    break;
+                case GenLang::rust:
+                    code.Str("let ").Str(items_local).Str(" = ArrayString::new();");
+                    break;
+                default:  // GenLang::typescript
+                    code.Str("const ").Str(items_local).Str(" = createWxArrayString()!");
+                    break;
+            }
+
+            for (const auto& iter: array)
+            {
+                code.Eol(eol_if_needed);
+                GenFfiCall(
+                    code,
+                    { "wxArrayString", "Add", "add!", {}, FfiFortranResult::none, items_local },
+                    [&](Code& call)
+                    {
+                        call.QuotedString(iter);
+                    });
+            }
+
+            code.Eol(eol_if_needed);
+            switch (code.get_language())
+            {
+                case GenLang::go:
+                    code.NodeName().Str(".SetStrings(").Str(items_local).Str(".Ptr())");
+                    break;
+                case GenLang::julia:
+                    code.Str("set_strings!(").NodeName().Str(", ").Str(items_local).Str(")");
+                    break;
+                case GenLang::luajit:
+                    code.NodeName().Str(":SetStrings(").Str(items_local).Str(")");
+                    break;
+                case GenLang::rust:
+                    code.NodeName().Str(".set_strings(&").Str(items_local).Str(")");
+                    code.Str(code.get_traits().stmt_end);
+                    break;
+                default:  // GenLang::typescript
+                    code.NodeName().Str(".SetStrings(").Str(items_local).Str(".ptr)");
+                    code.Str(code.get_traits().stmt_end);
+                    break;
+            }
+            return true;
+        }
+
         if (code.is_cpp())
         {
             code.OpenBrace();

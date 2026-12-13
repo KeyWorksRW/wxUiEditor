@@ -1,5 +1,5 @@
 /////////////////////////////////////////////////////////////////////////////
-// Purpose:   Write the full kwx capability matrix (.private/kwxSupported.md)
+// Purpose:   Write the full kwx capability matrix to a caller-supplied path
 // Author:    Ralph Walden
 // Copyright: Copyright (c) 2026 KeyWorks Software (Ralph Walden)
 // License:   Apache License -- see ../../LICENSE
@@ -11,22 +11,26 @@
 
         1. the compiled generator library -- every generator declaration, so classes that are
            not used by quick.wxui still appear;
-        2. src/generate/kwx_verified.json -- the sole capability evidence: one entry per
-           language, class and role a passing drive actually exercised.
+        2. the six binding-surface manifests that kwxgen/kwxFFI regenerate on every run --
+           `C:/rwCode/rwKeyCode/.ttd/<lang>_surface.json` for fortran, go, julia, lua, rust and
+           typescript. Each manifest lists the classes its binding declares.
 
-    An evidence entry is the only source of `verified-emitter`. For an FFI column with no entry
-    the cell is `unknown` when a generator declares the class and `absent` when none does; the
-    same `unknown`/`absent` rule covers the C++ baseline, the two native emitters and XRC, none
-    of which record evidence. Nothing here invents a state, and `verified-port` is never
-    derived: there is no coverage report and no drive log for it to read.
+    A class a manifest declares is `verified-emitter` in that language's column: the binding
+    declares it, so it can emit it. A manifest records classes and methods but no role
+    vocabulary, so role-level evidence is empty and every evidence row is the class-level `---`
+    row. For an FFI column with no manifest entry the cell is `unknown` when a generator declares
+    the class and `absent` when none does; the same `unknown`/`absent` rule covers the C++
+    baseline, the two native emitters and XRC, none of which has a manifest. Nothing here invents
+    a state, and `verified-port` is never derived: there is no coverage report and no drive log
+    for it to read.
 
     Phase 7 column set: c++, python, ruby, fortran, go, julia, lua, rust, typescript, xrc.
     States: verified-emitter, verified-port, binding-missing, xrc-missing, handler-missing,
     absent, not-generated, unknown. The vocabulary is unchanged, but after Phase 4 only
     `verified-emitter`, `unknown` and `absent` can be derived.
 
-    The C++ column is the driven baseline: it has no kwx_verified.json entry, so it never claims
-    `verified-emitter`.
+    The C++ column is the driven baseline: no manifest exists for it, so it never claims
+    `verified-emitter` -- and neither do the python, ruby or xrc columns.
 
     Determinism: no wall-clock value is written, and every collection is ordered by
     std::map / std::set.
@@ -60,10 +64,11 @@ static constexpr std::array<std::string_view, 10> MATRIX_COLUMNS = {
     "c++", "python", "ruby", "fortran", "go", "julia", "lua", "rust", "typescript", "xrc"
 };
 
-// Phase 7 matrix states. The vocabulary is retained unchanged, but `kwx_verified.json` records
-// only a passing drive, so after Phase 4 a derived cell is `verified-emitter` (evidence covers
-// the pair), `unknown` (a generator declares the class, no evidence) or `absent` (no generator
-// declares the class). No other state is reachable, and none is invented here.
+// Phase 7 matrix states. The vocabulary is retained unchanged, but a surface manifest records
+// only that a binding declares a class, so after Phase 4 a derived cell is `verified-emitter`
+// (the language's manifest declares the class), `unknown` (a generator declares the class, no
+// manifest entry) or `absent` (no generator declares the class). No other state is reachable, and
+// none is invented here.
 static constexpr std::array<std::string_view, 8> STATES = { "verified-emitter", "verified-port",
                                                             "binding-missing",  "xrc-missing",
                                                             "handler-missing",  "absent",
@@ -73,9 +78,15 @@ using ClassSet = std::set<std::string, std::less<>>;
 using RoleSet = std::set<std::string, std::less<>>;
 using ClassRoles = std::map<std::string, RoleSet, std::less<>>;
 
-// class -> role -> set of FFI languages whose `kwx_verified.json` entry covers the pair.
+// class -> role -> set of FFI languages whose evidence covers the pair. A surface manifest has no
+// role vocabulary, so this map stays empty today; it is kept so role-level evidence can return
+// without restructuring the matrix.
 using EvidenceRoles = std::map<std::string, std::set<std::string, std::less<>>, std::less<>>;
 using EvidencePairs = std::map<std::string, EvidenceRoles, std::less<>>;
+
+// class -> set of FFI languages whose surface manifest declares the class. This is the evidence
+// the matrix actually uses: a manifest records classes, not role pairs.
+using ClassLanguages = std::map<std::string, std::set<std::string, std::less<>>, std::less<>>;
 
 // A single (column, class, role) matrix position. Grouped into a struct so the three
 // string_views cannot be passed to DeriveMatrixState in the wrong order.
@@ -95,18 +106,26 @@ struct MatrixRow
     int emitter_count {};
 };
 
-// Loads `src/generate/kwx_verified.json` and indexes the pairs it records: class -> role ->
-// languages. Only a `verified` entry counts -- the evidence module never invents a pass, so an
-// entry is the only thing that can make a cell `verified-emitter`. A missing or unparsable file
-// yields no entries, which claims no capability rather than failing the whole matrix.
-static void LoadEvidence(const std::string& file_path, EvidencePairs& evidence)
+// Loads the six binding-surface manifests from `directory` and indexes the classes they declare:
+// class -> languages, plus class -> role -> languages for any role-level evidence (none today).
+// The evidence module skips a manifest that is missing, unparsable or reports `errors` greater
+// than zero, so every class returned here is one the binding declares. A directory with no
+// readable manifest yields no entries, which claims no capability rather than failing the whole
+// matrix.
+static void LoadEvidence(const std::string& directory, EvidencePairs& evidence,
+                         ClassLanguages& class_languages)
 {
-    for (const KwxEntry& entry: LoadKwxEvidence(file_path))
+    for (const KwxEntry& entry: LoadKwxEvidence(directory))
     {
         if (entry.state != "verified")
         {
             continue;
         }
+
+        // Recorded for every entry regardless of `roles`: the manifest declares the class, and
+        // that declaration is the class-level evidence a `---` row derives `verified-emitter`
+        // from.
+        class_languages[entry.wx_class].emplace(entry.lang);
 
         EvidenceRoles& class_roles = evidence[entry.wx_class];
         for (const std::string& role_name: entry.roles)
@@ -140,15 +159,19 @@ static void AddGeneratorClasses(ClassSet& classes)
     }
 }
 
-// Resolves one matrix cell from the evidence table. Precedence:
-//   1. `verified-emitter` when a `kwx_verified.json` entry covers the (class, role, column);
-//   2. `absent` when no generator declares the class (it cannot be built at all);
-//   3. `unknown` otherwise -- a declared class with no evidence entry, which covers every
-//      FFI column with no entry and the C++/Python/Ruby/XRC columns, none of which record
-//      evidence.
+// Resolves one matrix cell from the evidence tables. Precedence:
+//   1. `verified-emitter` when role-level evidence covers the (class, role, column);
+//   2. `verified-emitter` when the row is the class-level `---` row and the class's language set
+//      (built from the surface manifests) contains the column -- the binding declares the class,
+//      so it can emit it, even without role-level evidence;
+//   3. `absent` when no generator declares the class (it cannot be built at all);
+//   4. `unknown` otherwise -- a declared class with no manifest entry, which covers every FFI
+//      column without an entry and the C++/Python/Ruby/XRC columns, none of which has a
+//      manifest (so step 2 can never fire for them).
 // `verified-port` is unreachable: no coverage report or drive log carries it any more.
 static std::string DeriveMatrixState(const MatrixCellKey& key, const ClassSet& generator_classes,
-                                     const EvidencePairs& evidence)
+                                     const EvidencePairs& evidence,
+                                     const ClassLanguages& class_languages)
 {
     const EvidencePairs::const_iterator class_iter = evidence.find(key.wx_class);
     if (class_iter != evidence.end())
@@ -156,6 +179,18 @@ static std::string DeriveMatrixState(const MatrixCellKey& key, const ClassSet& g
         const EvidenceRoles::const_iterator role_iter = class_iter->second.find(key.role);
         if (role_iter != class_iter->second.end() &&
             role_iter->second.contains(std::string(key.column)))
+        {
+            return "verified-emitter";
+        }
+    }
+
+    // A `---` row is a class with no role rows. The surface manifest still tells us the binding
+    // declares the class, which is enough for a class-level `verified-emitter`.
+    if (key.role == "---")
+    {
+        const ClassLanguages::const_iterator lang_iter = class_languages.find(key.wx_class);
+        if (lang_iter != class_languages.end() &&
+            lang_iter->second.contains(std::string(key.column)))
         {
             return "verified-emitter";
         }
@@ -178,20 +213,22 @@ static size_t GetStateIndex(std::string_view state)
 
 bool WriteSupportedMatrix(const std::string& path)
 {
-    const std::string evidence_path = "src/generate/kwx_verified.json";
+    // The capability evidence is the directory holding the six `<lang>_surface.json` manifests.
+    const std::string evidence_directory = "C:/rwCode/rwKeyCode/.ttd";
 
     ClassSet generator_classes;
     AddGeneratorClasses(generator_classes);
 
     EvidencePairs evidence;
-    LoadEvidence(evidence_path, evidence);
+    ClassLanguages class_languages;
+    LoadEvidence(evidence_directory, evidence, class_languages);
 
     ClassSet classes = generator_classes;
     ClassRoles roles;
 
     // The row universe is the compiled generator declarations unioned with the evidence entries.
-    // Roles exist only where `kwx_verified.json` records them: no coverage report contributes any
-    // vocabulary any more, so a generator class with no evidence gets a single `---` row.
+    // A surface manifest has no role vocabulary, so `roles` stays empty and every evidence class
+    // gets a single `---` row; `class_languages` carries the class-level evidence instead.
     for (const auto& class_entry: evidence)
     {
         classes.emplace(class_entry.first);
@@ -216,12 +253,13 @@ bool WriteSupportedMatrix(const std::string& path)
             no_role_row.role = "---";
 
             // A class with no role row still needs a state in every column: it is a class the
-            // matrix must account for, not a blank.
+            // matrix must account for, not a blank. Today every evidence class is such a row,
+            // because a surface manifest carries no role vocabulary.
             for (size_t index = 0; index < MATRIX_COLUMNS.size(); ++index)
             {
                 no_role_row.states[index] =
                     DeriveMatrixState({ MATRIX_COLUMNS[index], class_name, "---" },
-                                      generator_classes, evidence);
+                                      generator_classes, evidence, class_languages);
             }
 
             rows.emplace_back(std::move(no_role_row));
@@ -239,7 +277,7 @@ bool WriteSupportedMatrix(const std::string& path)
             {
                 std::string state =
                     DeriveMatrixState({ MATRIX_COLUMNS[index], class_name, role_name },
-                                      generator_classes, evidence);
+                                      generator_classes, evidence, class_languages);
 
                 if (state == "verified-emitter")
                 {
@@ -278,7 +316,8 @@ bool WriteSupportedMatrix(const std::string& path)
     markdown += "Generated by `wxUiEditor --gen_supported`; do not edit by hand.\n\n";
 
     markdown += "| field | value |\n|---|---|\n";
-    markdown += "| sources | generator library + `src/generate/kwx_verified.json` |\n";
+    markdown += "| sources | generator library + `C:/rwKeyCode/.ttd/<lang>_surface.json` manifests "
+                "|\n";
     markdown += std::format("| classes (generator + evidence) | {} |\n", classes.size());
     markdown += std::format("| `(class, role)` pairs | {} |\n", rows.size() - no_role_classes);
     markdown += std::format("| classes with no role row (`---`) | {} |\n", no_role_classes);
@@ -293,15 +332,17 @@ bool WriteSupportedMatrix(const std::string& path)
 
     markdown += "Rows are `(class, role)` pairs. The row universe is the union of the compiled "
                 "generator declarations\n";
-    markdown += "and the `src/generate/kwx_verified.json` entries; a class no language declares "
-                "is `absent`,\n";
-    markdown += "never blank. `verified-emitter` requires a `src/generate/kwx_verified.json` "
-                "entry for the pair;\n";
-    markdown += "`src/generate/kwx_verified.json` is the sole evidence source after Phase 4, so a "
-                "pair with no entry is\n";
-    markdown += "`unknown`. `verified-port` is no longer derivable. The C++ column is the driven "
-                "baseline: it has no\n";
-    markdown += "`kwx_verified.json` entry, so it never claims `verified-emitter`.\n\n";
+    markdown += "and the classes the `C:/rwKeyCode/.ttd/<lang>_surface.json` manifests declare; a "
+                "class no language declares\n";
+    markdown += "is `absent`, never blank. `verified-emitter` requires the language's surface "
+                "manifest to declare the\n";
+    markdown += "class (or, for a role row, a role-level entry); the manifests are the sole "
+                "evidence source, so a pair\n";
+    markdown += "with no entry is `unknown`. `verified-port` is no longer derivable. The C++ "
+                "column is the driven\n";
+    markdown += "baseline: no manifest exists for it, so it never claims `verified-emitter` -- and "
+                "neither do the\n";
+    markdown += "python, ruby or xrc columns.\n\n";
 
     markdown += "## Counts per state per language\n\n| language |";
     for (const std::string_view state: STATES)

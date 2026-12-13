@@ -277,7 +277,7 @@ compiled in and the capability record ships with the repository.
 |-------|------|----------|
 | Role vocabulary | `src/generate/writers/ffi_roles.{h,cpp}` | `IsFfiKnownRole()`, `GetFfiRoleOwner()`, `GetFfiClassName()` |
 | Identifier & form names | `src/generate/writers/ffi_names.{h,cpp}` | `FfiFormInfo` / `GetFfiFormInfo()`, the token helpers, and the per-language form-variable helpers |
-| Capability evidence | `src/generate/writers/kwx_evidence.{h,cpp}` + `src/generate/kwx_verified.json` | `LoadKwxEvidence()`, `KwxEntry`, the diagnostic counter |
+| Capability evidence | `src/generate/writers/kwx_evidence.{h,cpp}` → `C:/rwCode/rwKeyCode/.ttd/<lang>_surface.json` | `LoadKwxEvidence()`, `KwxEntry`, the diagnostic counter |
 
 ### ffi_roles — the role vocabulary
 
@@ -323,22 +323,28 @@ expression a child is parented to:
 
 ### kwx_evidence — the only capability evidence
 
-`src/generate/kwx_verified.json` records, per language and wx class, the roles a passing drive
-actually exercised:
+The evidence is the six binding-surface manifests that `kwxgen`/`kwxFFI` regenerate on every run —
+the same files the `key_wx_surface` tool reads:
 
-```json
-{ "schema": 1,
-  "entries": [
-    { "lang": "go", "class": "wxFrame", "roles": ["ctor", "center"],
-      "state": "verified", "evidence": "tests/quick_probe VERDICT PASS ..." }
-  ] }
+```
+C:/rwCode/rwKeyCode/.ttd/<lang>_surface.json   for lang in fortran, go, julia, lua, rust, typescript
 ```
 
-`LoadKwxEvidence()` returns one `KwxEntry{lang, wx_class, roles, state, evidence}` per entry. It
-never throws: an absent, unreadable or invalid file yields an empty table, which claims no
-capability rather than inventing it. An entry exists only for a `(language, class)` pair that a
-passing drive exercised, and it is never hand-edited to claim a pass. This file is the sole input
-to `--gen_supported`, the gap matrix and the conformance kit.
+Each manifest is a JSON object with a `classes` array; an element's `cpp` field is the wx class the
+generator declarations use (`wxFrame`), falling back to `"wx"` + `name`. A manifest that is missing,
+not an object, reports a non-zero `errors` count, or has no `classes` array is skipped entirely.
+
+`LoadKwxEvidence(directory)` takes the directory holding the six manifests (it is **not** a single
+file path) and returns one `KwxEntry{lang, wx_class, roles, state, evidence}` per declared class. It
+never throws: when no manifest can be read it yields an empty table, which claims no capability rather
+than inventing it. `roles` is deliberately empty — a surface manifest records classes and methods,
+not the emitter's role vocabulary — so an entry means "class declared, no role-level evidence",
+never "unverified". `supported_matrix.cpp` and the two gate scripts (`kwx_gaps.ps1`,
+`conformance.ps1`) read the same manifests, so there is exactly one capability source in the
+repository.
+
+`src/generate/kwx_verified.json` was deleted and must not be reintroduced: it was a hand-appended
+record that nothing in `src/generate` read, and it contradicted the regenerated manifests.
 
 `ReportKwxEvidenceDiagnostic()` counts every property an emitter cannot express and writes the
 message through `wxLogStderr`, so the command-line summary can state the total. `kwx_evidence.h`

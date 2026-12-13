@@ -17,6 +17,7 @@
 
 #include "gen_styled_text.h"
 
+#include "ffi_names.h"      // Get<Lang>ParentRef / Get<Lang>IdExpression
 #include "gen_common.h"     // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"  // Common XRC generating functions
 #include "node.h"           // Node class
@@ -513,6 +514,118 @@ wxObject* StyledTextGenerator::CreateMockup(Node* node, wxObject* parent)
 
 bool StyledTextGenerator::ConstructionCode(Code& code)
 {
+    // The six kwxFFI lanes construct through the per-language factory, never the C++ `new` form.
+    // Each factory takes a text argument the C++ constructor does not, so an empty string is
+    // passed: wx.NewStyledTextCtrl (styledtextctrl_gen.go:352), wxStyledTextCtrl
+    // (wxstyledtextctrl_gen.jl:3), wx_classes.wxStyledTextCtrl.Create
+    // (wxstyledtextctrl_gen.lua:27), wx_styled_text_ctrl_create (wx_styled_text_ctrl.f90:1749),
+    // StyledTextCtrl::new_full (src/styled_text_ctrl.rs:385) and createWxStyledTextCtrl
+    // (wxStyledTextCtrl_gen.ts:3506).
+    if (code.is_fortran())
+    {
+        // wx_styled_text_ctrl_create returns type(c_ptr), while the node's local is declared
+        // `type(wxstyledtextctrl_t)` (ClassTypeName). wxstyledtextctrl_from_ptr() wraps the handle
+        // -- it is re-exported by the kwx_types umbrella the form already imports. `true` records
+        // that the wrapper owns the native object, matching wx_rich_text_ctrl_create's
+        // result_object%owned.
+        code.NodeName()
+            .Str(" = wxstyledtextctrl_from_ptr(wx_styled_text_ctrl_create(")
+            .Str(GetFortranParentRef(code.node()));
+        code.Comma().Str(GetFortranIdExpression(code.node()));
+        code.Str(", \"\"");
+        GenFortranWindowPosSizeStyleArgs(code, "0");
+        code.Str("), .true.)");
+        return true;
+    }
+
+    if (code.is_julia())
+    {
+        code.AddAuto()
+            .NodeName()
+            .Str(" = wxStyledTextCtrl(")
+            .Str(GetJuliaParentRef(code.node()))
+            .Comma();
+        code.Str(GetJuliaIdExpression(code.node()));
+        code.Str(", \"\"");
+        GenJuliaWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_luajit())
+    {
+        code.AddAuto()
+            .NodeName()
+            .Str(" = wx_classes.wxStyledTextCtrl.Create(")
+            .Str(GetLuaJITParentRef(code.node()))
+            .Comma();
+        code.Str(GetLuaJITIdExpression(code.node()));
+        code.Str(", \"\"");
+        GenLuaJITWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_go())
+    {
+        code.NodeName()
+            .Str(" := ")
+            .Str(GetGoFactoryName("wxStyledTextCtrl"))
+            .Str("(")
+            .Str(GetGoParentRef(code.node()));
+        GenGoWindowIdArg(code);
+        code.Str(", \"\"");
+        GenGoWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_rust())
+    {
+        // Qualified module path: kwxRust has no crate-root re-export and the generated import list
+        // does not include styled_text_ctrl. new_full keeps the id and style the short new() drops.
+        code.Str("let ")
+            .NodeName()
+            .Str(" = wx::styled_text_ctrl::StyledTextCtrl::new_full(")
+            .Str(GetRustParentRef(code.node()))
+            .Comma()
+            .Str(GetRustIdExpression(code.node()))
+            .Comma()
+            .Str("\"\"");
+        GenFfiWindowPosSize(code);
+        code.Comma().Str(GetFfiFactoryStyle(code, "0"));
+        code.Str(")").Str(code.get_traits().stmt_end);
+        return true;
+    }
+
+    if (code.is_typescript())
+    {
+        // createWxStyledTextCtrl returns a bare Pointer, so the wrapper is built around it with the
+        // class constructor (constructor(ptr, borrowed = false)). wxStyledTextCtrl is imported by
+        // the generated import scanner; wrapWxStyledTextCtrl would not be, because its name has no
+        // createWx/wx prefix the scanner recognises.
+        code.Str("const ")
+            .NodeName()
+            .Str(" = new wxStyledTextCtrl(")
+            .Str(GetTypeScriptFactoryName("wxStyledTextCtrl"))
+            .Str("(")
+            .Str(GetTypeScriptParentRef(code.node()))
+            .Str(", ");
+        if (code.HasValue(prop_id))
+        {
+            code.Add(prop_id);
+        }
+        else
+        {
+            code.Add("wxID_ANY");
+        }
+        code.Str(", \"\"");
+        GenFfiWindowPosSize(code);
+        code.Comma().Str(GetFfiFactoryStyle(code, "0"));
+        code.Str(")").Str(")").Str(code.get_traits().stmt_end);
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass();
     code.ValidParentName().Comma().as_string(prop_id);
     code.PosSizeFlags();
@@ -778,9 +891,260 @@ static void GenerateFoldMarginCode(Code& code, const wxue::string& margin)
     }
 }
 
+// wxSizerFlags::GetDefaultBorder() in the spelling each binding declares. Fortran re-exports it
+// from module wx_sizer (wx_sizer.f90:37/151), which gen_fortran.cpp imports unconditionally for
+// every form (GenConstruction's add_window role owner); kwxJulia exports the top-level function
+// (wx_exports_gen.jl:773); kwxGO exposes it as a package function (sizerflags_gen.go:146);
+// kwxLuaJIT publishes it as a static on the wxSizerFlags table (wxsizerflags_gen.lua:135) reachable
+// through wx_classes; kwxRust has no crate-root re-export, so the qualified module path is used
+// (src/sizer_flags.rs:174); kwxTypeScript exports the free function
+// (kwx_free_functions_gen.ts:4223).
+[[nodiscard]] static std::string GetFfiDefaultBorder(const Code& code)
+{
+    if (code.is_fortran())
+    {
+        return "wx_sizer_get_default_border()";
+    }
+    if (code.is_go())
+    {
+        return "wx.SizerFlags_GetDefaultBorder()";
+    }
+    if (code.is_luajit())
+    {
+        return "wx_classes.wxSizerFlags.GetDefaultBorder()";
+    }
+    if (code.is_rust())
+    {
+        return "wx::sizer_flags::SizerFlags::get_default_border()";
+    }
+    return "wxSizerFlags_GetDefaultBorder()";
+}
+
+// One wxStyledTextCtrl setter in the receiver form its binding declares. The kwxFFI wrappers all
+// take the native handle as their first argument except LuaJIT and Rust, which make it the method
+// receiver (`scintilla:SetLexer(...)` / `scintilla.set_lexer(scintilla.as_ptr(), ...)`), and
+// TypeScript, whose class method takes the pointer as an explicit first parameter while Go exposes
+// the member as a package function (`wx.StyledTextCtrl_SetLexer(...)`). Fortran's setter dummy is
+// `type(c_ptr), intent(in), value`, so the derived type's %ptr is what is passed.
+//
+// The two name spellings differ for three members and cannot be derived from one another: the
+// kwxFortran module procedures lowercase the acronym (SetEOLMode -> set_eol_mode, SetViewEOL ->
+// set_view_eol), while the class members keep it (SetEOLMode, SetViewEOL).
+struct FfiStcSetterNames
+{
+    std::string_view pascal_name;  // the binding's class-member spelling
+    std::string_view snake_name;   // the kwxFortran / kwxRust spelling
+};
+
+static void EmitFfiStcSetter(Code& code, const FfiStcSetterNames& names, std::string_view args)
+{
+    if (code.is_fortran())
+    {
+        code.Str("call wx_styled_text_ctrl_").Str(names.snake_name).Str("(").NodeName().Str("%ptr");
+    }
+    else if (code.is_julia())
+    {
+        code.Str("wxStyledTextCtrl_").Str(names.pascal_name).Str("(").NodeName().Str(".ptr");
+    }
+    else if (code.is_go())
+    {
+        code.Str("wx.StyledTextCtrl_").Str(names.pascal_name).Str("(").NodeName().Str(".Ptr()");
+    }
+    else if (code.is_luajit())
+    {
+        // The receiver is the colon target, so the argument list starts empty here.
+        code.NodeName().Str(":").Str(names.pascal_name).Str("(");
+    }
+    else if (code.is_rust())
+    {
+        code.NodeName().Str(".").Str(names.snake_name).Str("(").NodeName().Str(".as_ptr()");
+    }
+    else  // GenLang::typescript
+    {
+        code.NodeName().Str(".").Str(names.pascal_name).Str("(").NodeName().Str(".ptr");
+    }
+
+    if (!args.empty())
+    {
+        // LuaJIT is the only lane whose paren is still empty at this point, so a separator would
+        // emit `SetLexer(, arg)`. The other five already wrote their receiver inside the paren.
+        if (!code.is_luajit())
+        {
+            code.Str(", ");
+        }
+        code.Str(args);
+    }
+    code.Str(")");
+    // stmt_end is ";" for Rust and TypeScript and empty for the other four, so the call is
+    // terminated correctly in every lane.
+    code.Str(code.get_traits().stmt_end);
+}
+
+// A boolean argument in the binding's own literal spelling.
+[[nodiscard]] static std::string FfiBoolArg(const Code& code, bool value)
+{
+    if (code.is_fortran())
+    {
+        return value ? ".true." : ".false.";
+    }
+    return value ? "true" : "false";
+}
+
+// The wxStyledTextCtrl settings for the six kwxFFI lanes. The C++ path below spells every setter as
+// `scintilla->SetXxx(...)`, which no kwxFFI wrapper accepts: Julia and Fortran take the receiver as
+// an explicit first argument, LuaJIT and Rust make it the method receiver, Go exposes the members
+// as package functions, and TypeScript passes `.ptr` first. Each call form here is the declared
+// signature (wx_styled_text_ctrl.f90:2986, wxstyledtextctrl_gen.jl:1607,
+// wxstyledtextctrl_gen.lua:1118, styledtextctrl_gen.go:1124, src/styled_text_ctrl.rs:1137,
+// wxStyledTextCtrl_gen.ts:1174).
+static void GenerateFfiStyledTextSettings(Code& code)
+{
+    // Node* rather than const Node*: as_constant() memoizes its result, so it is a non-const
+    // member.
+    Node* node = code.node();
+
+    if (code.HasValue(prop_stc_lexer) && !code.is_PropValue(prop_stc_lexer, "NULL"))
+    {
+        code.Eol(eol_if_needed);
+        const std::string lexer =
+            code.FfiConstant("STC_LEX_" + std::string(node->as_string(prop_stc_lexer)));
+        EmitFfiStcSetter(code, { "SetLexer", "set_lexer" }, lexer);
+    }
+
+    if (code.IsTrue(prop_read_only))
+    {
+        code.Eol(eol_if_needed);
+        EmitFfiStcSetter(code, { "SetReadOnly", "set_read_only" }, FfiBoolArg(code, true));
+    }
+
+    if (code.HasValue(prop_eol_mode))
+    {
+        if (const wxue::string& constant = node->as_constant(prop_eol_mode, "stc_");
+            !constant.empty())
+        {
+            std::string_view name(constant);
+            if (name.starts_with("wx"))
+            {
+                name.remove_prefix(2);
+            }
+            code.Eol(eol_if_needed);
+            EmitFfiStcSetter(code, { "SetEOLMode", "set_eol_mode" }, code.FfiConstant(name));
+        }
+    }
+
+    if (code.IsTrue(prop_view_eol))
+    {
+        code.Eol(eol_if_needed);
+        EmitFfiStcSetter(code, { "SetViewEOL", "set_view_eol" }, FfiBoolArg(code, true));
+    }
+
+    if (!code.is_PropValue(prop_view_whitespace, "invisible"))
+    {
+        if (const wxue::string& constant = node->as_constant(prop_view_whitespace, "stc_");
+            !constant.empty())
+        {
+            std::string_view name(constant);
+            if (name.starts_with("wx"))
+            {
+                name.remove_prefix(2);
+            }
+            code.Eol(eol_if_needed);
+            EmitFfiStcSetter(code, { "SetViewWhiteSpace", "set_view_white_space" },
+                             code.FfiConstant(name));
+        }
+    }
+
+    // A value of 5 means "scale for the current DPI", which wxWidgets spells
+    // wxSizerFlags::GetDefaultBorder().
+    const std::string default_border = GetFfiDefaultBorder(code);
+    if (!code.is_PropValue(prop_stc_left_margin_width, 1))
+    {
+        code.Eol(eol_if_needed);
+        const bool use_default = code.is_PropValue(prop_stc_left_margin_width, 5);
+        const std::string margin = use_default ?
+                                       default_border :
+                                       std::to_string(code.IntValue(prop_stc_left_margin_width));
+        EmitFfiStcSetter(code, { "SetMarginLeft", "set_margin_left" }, margin);
+    }
+
+    if (!code.is_PropValue(prop_stc_right_margin_width, 1))
+    {
+        code.Eol(eol_if_needed);
+        const bool use_default = code.is_PropValue(prop_stc_right_margin_width, 5);
+        const std::string margin = use_default ?
+                                       default_border :
+                                       std::to_string(code.IntValue(prop_stc_right_margin_width));
+        EmitFfiStcSetter(code, { "SetMarginRight", "set_margin_right" }, margin);
+    }
+
+    // Scintilla opens margin 1 at width 16; the form shuts every margin off unless it is used.
+    bool is_margin_1_set = false;
+    for (const PropName name: { prop_fold_margin, prop_line_margin, prop_separator_margin,
+                                prop_symbol_margin, prop_custom_width })
+    {
+        if (code.is_PropValue(name, "1"))
+        {
+            is_margin_1_set = true;
+        }
+    }
+    if (!is_margin_1_set)
+    {
+        code.Eol(eol_if_needed);
+        EmitFfiStcSetter(code, { "SetMarginWidth", "set_margin_width" }, "1, 0");
+    }
+
+    // The default tab width is 8, so only a different width is emitted.
+    if (code.IntValue(prop_tab_width) != 8)
+    {
+        code.Eol(eol_if_needed);
+        EmitFfiStcSetter(code, { "SetTabWidth", "set_tab_width" },
+                         std::to_string(code.IntValue(prop_tab_width)));
+    }
+
+    if (code.IsFalse(prop_use_tabs))
+    {
+        code.Eol(eol_if_needed);
+        EmitFfiStcSetter(code, { "SetUseTabs", "set_use_tabs" }, FfiBoolArg(code, false));
+    }
+
+    if (code.IsFalse(prop_tab_indents))
+    {
+        code.Eol(eol_if_needed);
+        EmitFfiStcSetter(code, { "SetTabIndents", "set_tab_indents" }, FfiBoolArg(code, false));
+    }
+
+    if (code.IsTrue(prop_backspace_unindents))
+    {
+        code.Eol(eol_if_needed);
+        EmitFfiStcSetter(code, { "SetBackSpaceUnIndents", "set_back_space_un_indents" },
+                         FfiBoolArg(code, true));
+    }
+}
+
 bool StyledTextGenerator::SettingsCode(Code& code)
 {
     const Node* node = code.node();
+
+    // The six kwxFFI lanes emit their setters through the receiver-first / package-function forms
+    // their bindings declare; the C++ block below is not expressible in any of them.
+    if (code.is_ffi())
+    {
+        GenerateFfiStyledTextSettings(code);
+
+        if (code.IsTrue(prop_focus))
+        {
+            // wxDialog and wxFrame set the focus themselves once every control exists.
+            // get_Form() is a non-const member, so it is reached through code.node() rather than
+            // the const `node` local above.
+            const Node* form = code.node()->get_Form();
+            if (!form->is_Gen(gen_wxDialog) && !form->is_Type(type_frame_form))
+            {
+                code.Eol(eol_if_needed);
+                GenFfiSetFocus(code);
+            }
+        }
+        return true;
+    }
 
     // There are potentially a LOT of settings, so we put them all in a bracket pair to make them
     // easier to identify. This is only done for C++ as Python syntax checkers don't like

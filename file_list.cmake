@@ -91,8 +91,8 @@ set( file_list
     src/generate/writers/common_strings.cpp    # Common strings used by code generators
     src/generate/writers/ffi_roles.cpp        # Fixed role vocabulary shared by the six kwxFFI emitters
     src/generate/writers/ffi_names.cpp        # Identifier and form-name spellings for the six kwxFFI emitters
-    src/generate/writers/kwx_evidence.cpp     # Load kwx_verified.json evidence + FFI diagnostic counter
-    src/generate/writers/supported_matrix.cpp  # Full pair-level kwxSupported.md generator
+    src/generate/writers/kwx_evidence.cpp     # Load the .ttd surface manifests + FFI diagnostic counter
+    src/generate/writers/supported_matrix.cpp  # Full pair-level capability matrix writer
     src/generate/writers/conformance_kit.cpp   # Generated conformance kit (one .wxui per class)
 
     src/generate/writers/file_codewriter.cpp   # FileCodeWriter -- Class to write code to disk
@@ -496,7 +496,7 @@ set( workflow_list
 #   .github/copilot-instructions.md       - AI coding guidelines and project standards
 #
 # Code Generator Support:
-#   src/generate/SUPPORTED.md                     - Language support matrix for all widget classes
+#   src/generate/SUPPORTED.md                     - Class x language states: ? yes bug no (src/generate/SUPPORTED.md is the only class list)
 #
 # User Documentation (../docs/):
 #   docs/README.md                         - Documentation index

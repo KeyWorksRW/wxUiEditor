@@ -174,7 +174,7 @@ bool ToolGenerator::ConstructionCode(Code& code)
 
     if (code.IsTrue(prop_disabled))
     {
-        code.Eol().NodeName().Function("Enable(") << (code.is_cpp() ? "false" : "False");
+        code.Eol().NodeName().Function("Enable(").False();
         code.EndFunction();
     }
 

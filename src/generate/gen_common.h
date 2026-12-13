@@ -7,8 +7,11 @@
 
 #pragma once
 
+#include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base_generator.h"              // BaseGenerator -- Base Generator class
@@ -32,6 +35,12 @@ class FontProperty;
 //
 // Will return "wxEmptyString" if prop_name is empty.
 wxue::string GenerateQuotedString(const wxue::string& str);
+
+// Returns a top-level form's title prefixed with the generating language ("Python:My Frame") in a
+// Debug build, so that windows from several generated apps are distinguishable on one desktop. In
+// a Release build, and for XRC (a resource format, not a runnable app), the title is returned
+// unchanged. An empty title is also returned unchanged rather than becoming a bare "Python:".
+[[nodiscard]] std::string ApplyDebugTitlePrefix(GenLang language, std::string_view title);
 
 // Insert a required include file into either src or hdr set (depending on prop_class_access)
 void InsertGeneratorInclude(Node* node, const std::string& include, std::set<std::string>& set_src,
@@ -86,6 +95,24 @@ void GenTypeScriptSizerItem(WriteCode* source, Node* sizer, Node* item, bool ite
 // Rust: a wx flag value ("wxEXPAND", "wxOK|wxCANCEL") rewritten as the wrapper's constant
 // functions joined with ` | ` ("constants::EXPAND()"). Returns "0" when no flag is set.
 [[nodiscard]] std::string GetRustFlagExpression(Node* node, std::string_view wx_flags);
+
+// Rust: emits ", x, y, width, height" -- the four geometry integers the short `Type::new`
+// constructors of ActivityIndicator, AnimationCtrl and HtmlWindow take after the parent. An unset
+// position is -1, -1, and a child with no explicit size falls back to its minimum_size so it is not
+// constructed at zero size.
+void GenRustWindowXywh(Code& code);
+
+// Rust: the `wx::support::Rect` a `new_full` constructor takes for prop_pos/prop_size. A child with
+// no explicit size yields `wx::support::Rect::default()` (which is -1, -1, -1, -1).
+// Named ...FromNode because gen_checkbox.cpp has a file-local GetRustRectExpression() over its own
+// geometry struct.
+[[nodiscard]] std::string GetRustRectFromNode(const Node* node);
+
+// The language spelling of a wx constant named with its `wx` prefix, e.g. "wxHW_SCROLLBAR_AUTO" ->
+// `wxHW_SCROLLBAR_AUTO()` (Fortran), `KwxFFI.HW_SCROLLBAR_AUTO()` (Julia), `wx.HW_SCROLLBAR_AUTO`
+// (LuaJIT/Go), `HW_SCROLLBAR_AUTO` (TypeScript) or `constants::HW_SCROLLBAR_AUTO()` (Rust).
+// Code::FfiConstant() is the spelling authority; this only strips the prefix first.
+[[nodiscard]] std::string GetFfiWxConstant(const Code& code, std::string_view wx_name);
 
 // Rust: emits `let <form_var> = <class>::new(&NO_PARENT, "title");` for a top-level form. When the
 // form declares a non-default position or size, `new_full` is used instead, spelling the wrapper's
@@ -157,6 +184,271 @@ void GenLuaJITWindowPosSizeStyleArgs(Code& code, std::string_view default_style)
 // sizer item. The kwxLuaJIT sizer methods take a plain numeric flag mask and a separate border
 // size, and they unwrap the wrapper argument themselves.
 void GenLuaJITSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_sizer);
+
+// ---- kwxFFI sizer construction helpers ---------------------------------------------------
+//
+// The four grid/wrap sizers are constructed by class-specific factories, not by the generic
+// `Class(args)` form: kwxFortran uses `wx_wrap_sizer_create(...)`, kwxGO `wx.NewWrapSizer(...)`,
+// kwxRust `WrapSizer::new(...)`, kwxLuaJIT `wx_classes.wxWrapSizer.Create(...)`, kwxTypeScript
+// `createWxWrapSizer(...)!` and kwxJulia `wxWrapSizer(...)`. The helpers below emit those call
+// forms so each class emitter only has to supply its own argument list.
+
+// The binding surface for all four sizers is class-based, so the caller keeps the `[vgap, hgap]`
+// etc. ordering and wraps the head/tail around it.
+void GenFfiSizerCtorHead(Code& code);
+void GenFfiSizerCtorTail(Code& code);
+
+// `call wx_sizer_set_min_size(sizer, w, h)` / `sizer.SetMinSize(w, h)` / `set_min_size!(sizer, w,
+// h)` / `sizer:SetMinSize(w, h)` / `sizer.set_min_size(Size { .. });` / `sizer.SetMinSize(w, h);`
+void GenFfiSizerSetMinSize(Code& code, wxSize size);
+
+// wxGridBagSizer's own two-integer setter (`call wx_grid_bag_sizer_set_empty_cell_size(...)`,
+// `SetEmptyCellSize(...)`, `set_empty_cell_size!(...)`).
+void GenFfiSizerSetEmptyCellSize(Code& code, wxSize size);
+
+// `AddGrowableRow`/`AddGrowableCol` in the language's call form. Rust and TypeScript declare the
+// index type as `usize`/`bigint`, so the literal is adapted there.
+void GenFfiSizerGrowable(Code& code, bool is_row, int idx, int proportion);
+
+// `SetFlexibleDirection`/`SetNonFlexibleGrowMode` in the language's call form from a single wx
+// flag.
+void GenFfiSizerFlagSetter(Code& code, bool flexible_direction, std::string_view wx_flag);
+
+// `ShowItems(<bool>)` in the language's call form.
+void GenFfiSizerShowItems(Code& code, bool show);
+
+// Attaches `code.node()`'s sizer to a form-level parent, mirroring the kwx attach idioms
+// (call wx_window_set_sizer_and_fit / SetSizer / set_sizer! / :SetSizer / set_sizer / SetSizer).
+// Only the six kwxFFI lanes call this; C++/Python/Ruby keep their own generic path.
+void GenFfiSizerAttachToParent(Code& code);
+
+// A child of a wxGridBagSizer: `AddWindow(window, row, col, rowspan, colspan, flag, border, null)`
+// (or AddSizer/AddSizerAt for a sizer item) in the language's call form. One statement. The
+// language is passed explicitly because the fixture's WriteCode target does not carry it.
+void GenFfiGridBagChild(WriteCode* source, GenLang language, Node* sizer, Node* item,
+                        bool item_is_sizer);
+
+// A spacer inside a wxGridBagSizer: `AddSpacer(w, h, row, col, rowspan, colspan, flag, border,
+// null)` in the language's call form. The statement is written into `code` (whose language and node
+// are the spacer's), because the fixture's WriteCode target does not carry either.
+void GenFfiGridBagSpacer(Code& code);
+
+// The argument shapes the kwxFFI window factories declare. A label sits between the id and the
+// position; an item array (or the rearrange arrays) sits between the size and the style. That is
+// why the shared Gen*WindowPosSizeStyleArgs() helpers -- which always append the style last --
+// cannot express these factories.
+enum class FfiCtorKind : std::uint8_t
+{
+    plain_window,     // parent, id, x, y, width, height, style
+    labelled_window,  // parent, id, label, x, y, width, height, style
+    item_list,        // parent, id, x, y, width, height, count, items, style
+    rearrange,        // parent, id, x, y, width, height, order, items, style
+};
+
+// Emits the complete construction statement for a kwxFFI window factory, e.g.
+//   Go         listbox := wx.NewListBox(page.Ptr(), wx.ID_ANY, -1, -1, -1, -1, 0, nil, 0)
+//   Julia      listbox = wxListBox(page, KwxFFI.ID_ANY(), -1, -1, -1, -1, 0, C_NULL, 0)
+//   LuaJIT     local listbox = wx_classes.wxListBox.Create(page, wx.ID_ANY, -1, -1, -1, -1, 0, nil,
+//   0) Fortran    listbox = wx_list_box_create(page, wxID_ANY(), -1, -1, -1, -1, 0,
+//                                          [character(len=1) ::], 0)
+//   Rust       let listbox = ListBox::new_full(&page, constants::ID_ANY(),
+//                                             wx::support::Rect::default(), 0,
+//                                             std::ptr::null_mut(), 0);
+//   TypeScript const listbox = createWxListBox(page.ptr, ID_ANY, -1, -1, -1, -1, 0, null, 0)!;
+//
+// The empty item array is the language's own zero-value spelling: nil for Go/LuaJIT, C_NULL for
+// Julia, null for TypeScript, a zero-length character array for Fortran, and a null handle for
+// Rust (whose ListBox/CheckListBox builders take the count and the raw pointer).
+void GenFfiWindowCtor(Code& code, std::string_view wx_class, FfiCtorKind kind,
+                      std::string_view default_style = "0");
+
+// Emits ", left, top, width, height" -- the four integers every window factory takes between the
+// id (or the label) and the style. An unset position is -1, -1; a non-form control with no
+// explicit size falls back to its minimum_size so it is not constructed at zero size.
+void GenFfiWindowPosSize(Code& code);
+
+// A wx flag value ("wxEXPAND", "wxOK|wxCANCEL") in the language's declared spelling: Go and
+// TypeScript join bare constants with ` | `, LuaJIT sums `wx.` constants with ` + `, Rust joins
+// `constants::X()` accessors with ` | `, Julia joins `KwxFFI.X()` calls with ` | `, and Fortran
+// nests `ior(a, b)` over zero-argument constant functions. Returns an empty string when no flag
+// is set.
+[[nodiscard]] std::string GetFfiFlagExpression(const Code& code, std::string_view wx_flags);
+
+// The style argument a factory takes: the caller's default (a control type such as wxLB_SINGLE,
+// treated as an extra flag), plus prop_style, prop_window_style and -- for wxListView -- the mode.
+// Returns "0" when nothing is set.
+//
+// Named ...FactoryStyle rather than ...StyleExpression because gen_choice.cpp, gen_combobox.cpp and
+// gen_bitmap_combo.cpp each define a file-local `GetFfiStyleExpression` for their own item-array
+// factories; a same-named extern declaration in this header would make those `static` definitions
+// a conflicting redeclaration.
+[[nodiscard]] std::string GetFfiFactoryStyle(const Code& code,
+                                             std::string_view default_style = "0");
+
+// The trailing style argument the kwxFFI picker factories take: the flag mask in the language's
+// spelling.
+enum class FfiStyleWidth : std::uint8_t
+{
+    int_width,   // the style dummy is integer(c_int) / i32 -- the mask needs no conversion
+    long_width,  // integer(c_long) in Fortran and `c_long` in Rust -- both need an explicit cast
+};
+// Values: fortran_width for the kwxFortran dummy, rust_width for the kwxRust dummy. Fortran
+// converts the integer(c_int) constant accessor with int(..., kind=c_long); Rust has no implicit
+// integer widening, so the i32 accessor is cast to std::os::raw::c_long. TypeScript always wraps
+// the mask in BigInt() (its picker dummies are bigint). Go, Julia and LuaJIT take the plain mask.
+// `typescript_bigint` is false for a factory that declares `style: number` (createWxRadioBox)
+// instead of `style: bigint` (the pickers).
+void GenFfiPickerStyleArg(Code& code, std::string_view wx_flags,
+                          FfiStyleWidth fortran_width = FfiStyleWidth::long_width,
+                          FfiStyleWidth rust_width = FfiStyleWidth::long_width,
+                          bool typescript_bigint = true);
+
+// Rust: the id argument, spelled as the wrapper's constant accessor, e.g. `constants::ID_ANY()`.
+[[nodiscard]] std::string GetRustIdExpression(Node* node);
+
+// Emits the focus request for the node's control in the receiver form that language declares:
+// `call wx_window_set_focus(obj)` (Fortran), `set_focus!(obj)` (Julia), `obj.set_focus()` (Rust),
+// `obj:SetFocus()` (LuaJIT) or `obj.SetFocus()` (Go/TypeScript). The generic
+// `NodeName().Function("SetFocus(")` path produces `<obj>_SetFocus()` in Fortran and
+// `SetFocus(<obj>)`-less garbage in Julia, so the pickers route through here.
+void GenFfiSetFocus(Code& code);
+
+// Where a picker factory's per-control arguments sit relative to the geometry. wxFilePickerCtrl and
+// wxDirPickerCtrl take their path/message/wildcard between the size and the style; the font,
+// colour, date and time pickers take a single initial-value argument between the id and the
+// position. wxRadioBox is the labelled factory: a label after the id, then the choice table.
+enum class FfiPickerArgs : std::uint8_t
+{
+    none,                 // parent, id, x, y, width, height, style
+    before_size,          // parent, id, <extra>, x, y, width, height, style
+    after_size,           // parent, id, x, y, width, height, <extra>, style
+    labelled_after_size,  // parent, id, <label>, x, y, width, height, <extra>, style
+};
+
+// Overrides for a picker whose binding spells its factory differently from the default
+// New<P>PickerCtrl / wx_<class>_create / <Class> / wx_classes.<Class>.Create / <Type>::new_full
+// / createWx<P>PickerCtrl derivation. An empty field keeps the derivation for that language.
+struct FfiPickerCtorOptions
+{
+    std::string_view go_factory;          // complete callee, e.g. "wx.NewColorPickerCtrl"
+    std::string_view fortran_factory;     // e.g. "wx_colour_picker_ctrl_new"
+    std::string_view julia_factory;       // e.g. "wxColourPickerCtrl"
+    std::string_view luajit_factory;      // e.g. "wx_classes.wxColourPickerCtrl.New"
+    std::string_view rust_factory;        // e.g. "ColorPickerCtrl"  (::new_full is appended)
+    std::string_view typescript_factory;  // e.g. "createWxColourPickerCtrlNew"
+
+    // Emitted on its own line after the construction statement (e.g. freeing a temporary
+    // wrapper the factory copied). Never called for a language that leaves it empty.
+    std::function<void(Code&)> emit_trailer;
+
+    // Emitted on its own line(s) BEFORE the construction statement -- the marshalling preamble a
+    // factory needs (a materialized colour, a C string table). Never called when empty.
+    std::function<void(Code&)> emit_preamble;
+
+    // Julia: text emitted between `= ` and the factory name -- `GC.@preserve <bufs> <ptrs> ` for a
+    // factory whose marshalling locals must stay rooted across the call (the radio-box char**).
+    // Owned, because the caller builds it from concatenated locals (a string_view would dangle).
+    std::string julia_prefix;
+
+    // TypeScript: spell the label as a created wxString handle (`createWxString("...").ptr`) for a
+    // factory that declares `text: string | Pointer` (createWxRadioBox, wxRadioBox_gen.ts:200).
+    // False emits the bare quoted literal.
+    bool typescript_wrapped_label { false };
+
+    // TypeScript: the factory declares `style: bigint` (the pickers), so the mask is wrapped in
+    // BigInt(); false is for a factory that declares `style: number` (createWxRadioBox).
+    bool typescript_bigint_style { true };
+
+    // Rust: the factory's geometry argument is a `wx::support::Rect` (RadioBox::new_full,
+    // radio_box.rs:92) instead of the four integers a picker takes.
+    bool rust_rect_geometry { false };
+
+    // Which width the style dummy needs; see GenFfiPickerStyleArg.
+    FfiStyleWidth fortran_style_width { FfiStyleWidth::long_width };
+    FfiStyleWidth rust_style_width { FfiStyleWidth::long_width };
+};
+
+// Emits the complete construction statement for a kwxFFI picker factory, e.g.
+//   Go         filePicker := wx.NewFilePickerCtrl(page.Ptr(), wx.ID_ANY, -1, -1, -1, -1, "", ...)
+//   Fortran    filePicker = wx_file_picker_ctrl_create(page, wxID_ANY(), -1, -1, -1, -1, ...)
+//   TypeScript const filePicker = createWxFilePickerCtrl(page.ptr, ID_ANY, -1, -1, -1, -1, ...)!
+// `emit_extra` emits the per-control arguments named by `kind`, each with its own leading comma;
+// it is never called for FfiPickerArgs::none. The style is emitted last in the wrapper's own
+// spelling (see GenFfiPickerStyleArg).
+//
+// `options` carries the per-language factory-name overrides a binding needs when it spells its
+// factory differently from the derivation above, plus an optional preamble emitted before the
+// statement and an optional trailer statement emitted after it.
+void GenFfiPickerCtor(Code& code, std::string_view wx_class, FfiPickerArgs kind,
+                      const std::function<void(Code&)>& emit_extra, std::string_view wx_flags,
+                      const FfiPickerCtorOptions& options = {});
+
+// Emits ", x, y, width, height" from prop_pos/prop_size: an unset position is -1, -1, and a
+// child with no explicit size falls back to its minimum_size so it is never constructed at zero
+// size. Shared by the kwxFFI picker factory and the radio-box factory.
+void GenFfiWindowPosSizeArgs(Code& code);
+
+// How a kwxFFI wrapper reports a value the emitted statement does not use. Fortran cannot discard
+// a function result, so it captures it in a scratch local; every other language may ignore it.
+enum class FfiFortranResult : std::uint8_t
+{
+    none,     // the wrapper is a subroutine: `call wx_..._append(obj, ...)`
+    integer,  // returns integer: assigned to the `ignored_int` scratch local when discarded
+    logical,  // returns logical: assigned to the `ignored_result` scratch local when discarded
+};
+
+// Emits the single statement that appends a property-grid item to the closest wxPropertyGrid
+// ancestor, in the form that binding declares:
+//   Fortran      propertyGridItem = wx_property_grid_append(grid,
+//   wx_property_category_create_with_name("L", "L")) Go
+//   grid.Append(wx.NewPropertyCategoryWithName("L", "L").Ptr()) Julia        propertyGridItem =
+//   _kwx_append_property(grid, wxPropertyCategory("L", "L")) LuaJIT       local propertyGridItem
+//   = grid:Append(wx_classes.wxPropertyCategory.CreateWithName("L", "L")) Rust         let
+//   property_grid_item = property_grid.append(&PropertyCategory::create_with_name("L", "L"));
+//   TypeScript   const propertyGridItem = grid.Append(createWxPropertyCategoryWithName("L",
+//   "L")!.ptr);
+//
+// `property_class` is the wx class of the property to create (`wxPropertyCategory` for a category,
+// otherwise `wx<Type>Property`). A category is created with label/name; every other class is
+// created with label, the binding's PG_LABEL name ("derive the name from the label") and the
+// property's help text as its value -- the same argument list the C++/Python/Ruby path emits, and
+// the shape the compiled ports use (kwxGO samples/propgrid/grid.go:588, kwxRust
+// samples/propgrid/src/populate_with_examples.rs:222, kwxJulia samples/propgrid/grid.jl:488,
+// kwxTypeScript samples/propgrid/propgrid.kwxts:1728, kwxFortran
+// samples/propgrid/propgrid.f90:763).
+//
+// Julia alone routes the create through a helper emitted by the Julia file writer: the property
+// creators attach an owned finalizer while wxPropertyGrid takes the property over on append, so
+// the helper (gen_julia.cpp) clears the wrapper's pointer after the append to keep the finalizer
+// from deleting an object wxWidgets owns.
+void GenFfiPropertyGridAppend(Code& code, std::string_view property_class);
+
+// One kwxFFI wrapper method call. The fields are ordered so a call site may stop at the last one
+// it needs: the positional `{ class, member, julia, extra, result }` form stays valid.
+struct FfiCallArgs
+{
+    std::string_view wx_class;      // wxListBox -- the wrapper class that declares the member
+    std::string_view method;        // Append -- the PascalCase member (Rust derives snake_case)
+    std::string_view julia_method;  // append -- the kwxJulia free-function spelling
+    // Text appended after the emitted arguments, including its own leading ", ". The convenience
+    // `select` parameter that some wrappers declare is spelled per language (", true" in Go,
+    // LuaJIT, TypeScript and Rust, ", .true." in Fortran), and two wrappers omit it entirely, so it
+    // cannot be derived here.
+    std::string_view extra_args {};
+    FfiFortranResult fortran_result { FfiFortranResult::none };
+    // Receiver local. Empty means the node's own name; a support object (the wxArrayString a
+    // SetStrings call is given) names its local explicitly.
+    std::string_view receiver {};
+};
+
+// Emits a call to a wrapper member in the spelling that language declares:
+//   Go/TypeScript/Rust  receiver.Append(args) / receiver.append(args);
+//   LuaJIT              receiver:Append(args)
+//   Julia               append(receiver, args)
+//   Fortran             call wx_list_box_append(receiver, args)
+// `emit_args` must emit at least one argument: Julia and Fortran place the receiver inside the
+// parenthesis, so an empty argument list would leave a trailing comma.
+void GenFfiCall(Code& code, const FfiCallArgs& call, const std::function<void(Code&)>& emit_args);
 
 // Returns true when the project targets C++ wxWidgets 3.3.0 or later. In that case generated
 // code must use std:: containers, because the wxWidgets container classes are legacy there.

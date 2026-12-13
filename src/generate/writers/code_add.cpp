@@ -4,7 +4,7 @@
 // Copyright: Copyright (c) 2022-2025 KeyWorks Software (Ralph Walden)
 // License:   Apache License -- see ../../LICENSE
 /////////////////////////////////////////////////////////////////////////////
-// CR: [06-29-2026]
+// CR: [12-11-2026]
 
 #include <frozen/map.h>
 #include <frozen/set.h>
@@ -259,14 +259,20 @@ Code& Code::Add(wxue::string_view text)
 [[nodiscard]] bool Code::AddRubyConstant(wxue::string_view text)
 {
     // Handle Ruby-specific constant mappings
-    static constexpr frozen::map<std::string_view, std::string_view, 6> ruby_constant_map =
+    //
+    // A wx constant whose C++ spelling is mixed-case (wxDefaultSize) has no such member in
+    // wxRuby3 -- it is only defined under its upper-snake-case name -- so every one of them needs
+    // an entry here. wxRuby3 defines DIR_DIALOG_DEFAULT_FOLDER_STR on Wx (dir_dialog.rb:29), and
+    // Wx::DirDialogDefaultFolderStr raises NameError through Wx.const_missing.
+    static constexpr frozen::map<std::string_view, std::string_view, 7> ruby_constant_map =
         frozen::make_map<std::string_view, std::string_view>(
             { { "wxEmptyString", "''" },
               { "wxDefaultCoord", "Wx::DEFAULT_COORD" },
               { "wxDefaultSize", "Wx::DEFAULT_SIZE" },
               { "wxDefaultPosition", "Wx::DEFAULT_POSITION" },
               { "wxNullBitmap", "Wx::NULL_BITMAP" },
-              { "wxNullAnimation", "Wx::NULL_ANIMATION" } });
+              { "wxNullAnimation", "Wx::NULL_ANIMATION" },
+              { "wxDirDialogDefaultFolderStr", "Wx::DIR_DIALOG_DEFAULT_FOLDER_STR" } });
 
     if (const auto* iter = ruby_constant_map.find(text); iter != ruby_constant_map.end())
     {
@@ -279,6 +285,10 @@ Code& Code::Add(wxue::string_view text)
 // Helper method: Handle combined values separated by pipes (|)
 Code& Code::AddCombinedValues(wxue::string_view text)
 {
+    // Lua has no bitwise-or operator, so a mask is the sum of its constants (`wx.EXPAND + wx.ALL`).
+    // This is the shared path every `code.Add("wxA|wxB")` goes through, so the join must agree with
+    // GenLuaJITFlagExpression() and with Code::Style(), which both use '+' for LuaJIT.
+    const std::string_view separator = is_luajit() ? " + " : "|";
     bool initial_combined_value_set = false;
     const wxue::ViewVector multistr(text, "|", wxue::TRIM::both);
     for (auto& iter: multistr)
@@ -289,7 +299,7 @@ Code& Code::AddCombinedValues(wxue::string_view text)
         }
         if (initial_combined_value_set)
         {
-            *this += '|';
+            *this += separator;
         }
         if (iter.is_sameprefix("wx") && !is_cpp())
         {

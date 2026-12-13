@@ -8,6 +8,7 @@
 
 #include "code.h"
 
+#include "gen_common.h"     // ApplyDebugTitlePrefix()
 #include "project_handler.h"  // ProjectHandler class
 
 using namespace code;
@@ -67,6 +68,14 @@ Code& Code::QuotedString(GenEnum::PropName prop_name)
     if (prop_name == prop_window_name)
     {
         return AddQuotedText(m_node->as_string(prop_name), false);
+    }
+
+    // A form's title carries the language prefix in a Debug build. wxBannerWindow also has a
+    // prop_title, but it is the banner's displayed text rather than a window title, so it is left
+    // alone.
+    if (prop_name == prop_title && !m_node->is_Gen(gen_wxBannerWindow))
+    {
+        return AddQuotedText(ApplyDebugTitlePrefix(m_language, m_node->as_string(prop_title)), true);
     }
 
     return QuotedString(m_node->as_string(prop_name));

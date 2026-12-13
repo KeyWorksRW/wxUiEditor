@@ -7,6 +7,11 @@
 
 #include <wx/grid.h>  // wxGrid base header
 
+#include <string>
+#include <string_view>
+
+#include "code.h"           // Code -- Helper class for generating code
+#include "ffi_names.h"      // FfiLocalName
 #include "gen_common.h"     // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"  // Common XRC generating functions
 #include "node.h"           // Node class
@@ -179,8 +184,424 @@ wxObject* GridGenerator::CreateMockup(Node* node, wxObject* parent)
     return grid;
 }
 
+// A wx constant property expressed in the language's spelling. The XML declares an explicit default
+// for each of these, but a project saved before that default existed can still hold an empty value;
+// `fallback` keeps the call well-formed instead of emitting a bare `wx.`.
+[[nodiscard]] static std::string GridConstant(const Code& code, const wxue::string& value,
+                                              std::string_view fallback)
+{
+    std::string name(value);
+    if (name.empty())
+    {
+        name = fallback;
+    }
+    if (name.starts_with("wx"))
+    {
+        name.erase(0, 2);
+    }
+    return code.FfiConstant(name);
+}
+
+// kwxFortran renames wxGRID_AUTOSIZE to wxGRID_AUTOSIZE_FLAG (kwxffi_global.f90:7971); every
+// other lane exports the plain name.
+[[nodiscard]] static std::string GridAutoSizeConstant(const Code& code)
+{
+    if (code.is_fortran())
+    {
+        return "wxGRID_AUTOSIZE_FLAG()";
+    }
+    return code.FfiConstant("GRID_AUTOSIZE");
+}
+
+// The second argument of the default-size/autosize setters is an int in Go, Fortran and LuaJIT and
+// a bool in Julia, Rust and TypeScript (grid_gen.go:1007, wx_grid.f90:1964, wxgrid_gen.lua:944,
+// wxgrid_gen.jl:1328, src/grid.rs:1163, wxGrid_gen.ts:1055).
+[[nodiscard]] static std::string GridSizeFlagArgument(const Code& code, bool value)
+{
+    if (code.is_go() || code.is_fortran() || code.is_luajit())
+    {
+        return value ? "1" : "0";
+    }
+    return value ? "true" : "false";
+}
+
+// A no-argument member cannot go through GenFfiCall(): Fortran and Julia place the receiver inside
+// the parenthesis and GenFfiCall always writes `, ` after it, which would leave a trailing comma.
+// wx_grid_hide_col_labels / hide_col_labels! / :HideColLabels / .HideColLabels all take only the
+// receiver (wx_grid.f90:787, wxgrid_gen.jl:315, wxgrid_gen.lua:260, grid_gen.go:290,
+// src/grid.rs:398, wxGrid_gen.ts:299).
+static void GenFfiGridNoArgCall(Code& code, std::string_view method, std::string_view julia_method)
+{
+    const std::string receiver(FfiLocalName(code.node(), code.get_language()));
+    if (code.is_fortran())
+    {
+        code.Str("call wx_grid_").Str(ConvertToSnakeCase(method)).Str("(").Str(receiver).Str(")");
+    }
+    else if (code.is_julia())
+    {
+        code.Str(julia_method).Str("(").Str(receiver).Str(")");
+    }
+    else if (code.is_luajit())
+    {
+        code.Str(receiver).Str(":").Str(method).Str("()");
+    }
+    else if (code.is_rust())
+    {
+        code.Str(receiver)
+            .Str(".")
+            .Str(ConvertToSnakeCase(method))
+            .Str("()")
+            .Str(code.get_traits().stmt_end);
+    }
+    else
+    {
+        // Go and TypeScript: receiver.Method()
+        code.Str(receiver).Str(".").Str(method).Str("()").Str(code.get_traits().stmt_end);
+    }
+}
+
+static void GenFfiGridSettings(Code& code)
+{
+    const Node* node = code.node();
+    bool has_statement = false;
+    const auto begin_statement = [&]()
+    {
+        if (has_statement)
+        {
+            code.Eol(eol_if_needed);
+        }
+        has_statement = true;
+    };
+
+    // CreateGrid(rows, cols, selmode) -- the wrapper declares the selection mode as a required
+    // third argument (grid_gen.go:512, wx_grid.f90:1108).
+    begin_statement();
+    const std::string selmode_constant =
+        GridConstant(code, node->as_string(prop_selection_mode), "wxGridSelectCells");
+    GenFfiCall(code, { "wxGrid", "CreateGrid", "create_grid!" },
+               [&](Code& call)
+               {
+                   call.as_string(prop_rows).Comma().as_string(prop_cols).Comma().Str(
+                       selmode_constant);
+               });
+
+    // EnableEditing's dummy is integer(c_int) in Go and Fortran (grid_gen.go:598,
+    // wx_grid.f90:1255) but bool elsewhere.
+    if (code.IsFalse(prop_editing))
+    {
+        begin_statement();
+        const std::string edit_argument = GridSizeFlagArgument(code, false);
+        GenFfiCall(code, { "wxGrid", "EnableEditing", "enable_editing!" },
+                   [&](Code& call)
+                   {
+                       call.Str(edit_argument);
+                   });
+    }
+
+    if (code.IsFalse(prop_grid_lines))
+    {
+        begin_statement();
+        GenFfiCall(code, { "wxGrid", "EnableGridLines", "enable_grid_lines!" },
+                   [&](Code& call)
+                   {
+                       call.False();
+                   });
+    }
+
+    begin_statement();
+    GenFfiCall(code, { "wxGrid", "EnableDragGridSize", "enable_drag_grid_size!" },
+               [&](Code& call)
+               {
+                   call.TrueFalseIf(prop_drag_grid_size);
+               });
+
+    begin_statement();
+    GenFfiCall(code, { "wxGrid", "SetMargins", "set_margins!" },
+               [&](Code& call)
+               {
+                   call.itoa(prop_margin_width, prop_margin_height);
+               });
+
+    if (code.IntValue(prop_selection_mode) != 0)
+    {
+        begin_statement();
+        GenFfiCall(code, { "wxGrid", "SetSelectionMode", "set_selection_mode!" },
+                   [&](Code& call)
+                   {
+                       call.Str(selmode_constant);
+                   });
+    }
+
+    if (code.IsTrue(prop_native_col_header))
+    {
+        // UseNativeColHeader returns logical in Fortran (wx_grid.f90:2238).
+        begin_statement();
+        GenFfiCall(code,
+                   { "wxGrid", "UseNativeColHeader", "use_native_col_header", "",
+                     FfiFortranResult::logical },
+                   [&](Code& call)
+                   {
+                       call.True();
+                   });
+    }
+    else if (code.IsTrue(prop_native_col_labels))
+    {
+        begin_statement();
+        GenFfiCall(code, { "wxGrid", "SetUseNativeColLabels", "set_use_native_col_labels!" },
+                   [&](Code& call)
+                   {
+                       call.True();
+                   });
+    }
+
+    if (code.HasValue(prop_label_font))
+    {
+        begin_statement();
+        code.GenFont(prop_label_font, "SetLabelFont(");
+    }
+
+    if (code.HasValue(prop_cell_font))
+    {
+        begin_statement();
+        code.GenFont(prop_cell_font, "SetDefaultCellFont(");
+    }
+
+    // The two alignment pairs are wx flag values, so they go through the constant spelling rather
+    // than the bare property text (Rust needs constants::ALIGN_LEFT()).
+    begin_statement();
+    const std::string cell_horiz =
+        GridConstant(code, node->as_string(prop_cell_horiz_alignment), "wxALIGN_LEFT");
+    const std::string cell_vert =
+        GridConstant(code, node->as_string(prop_cell_vert_alignment), "wxALIGN_TOP");
+    GenFfiCall(code, { "wxGrid", "SetDefaultCellAlignment", "set_default_cell_alignment!" },
+               [&](Code& call)
+               {
+                   call.Str(cell_horiz).Comma().Str(cell_vert);
+               });
+
+    if (code.IntValue(prop_default_col_size) > 0)
+    {
+        begin_statement();
+        const std::string resize_argument = GridSizeFlagArgument(code, false);
+        GenFfiCall(code, { "wxGrid", "SetDefaultColSize", "set_default_col_size!" },
+                   [&](Code& call)
+                   {
+                       call.as_string(prop_default_col_size).Comma().Str(resize_argument);
+                   });
+    }
+    else if (code.IsTrue(prop_autosize_cols))
+    {
+        begin_statement();
+        const std::string set_as_min = GridSizeFlagArgument(code, false);
+        GenFfiCall(code, { "wxGrid", "AutoSizeColumns", "auto_size_columns!" },
+                   [&](Code& call)
+                   {
+                       call.Str(set_as_min);
+                   });
+    }
+
+    if (code.IsTrue(prop_drag_col_move))
+    {
+        // EnableDragColMove returns logical in Fortran (wx_grid.f90:2271).
+        begin_statement();
+        GenFfiCall(code,
+                   { "wxGrid", "EnableDragColMove", "enable_drag_col_move", "",
+                     FfiFortranResult::logical },
+                   [&](Code& call)
+                   {
+                       call.True();
+                   });
+    }
+
+    if (code.IsFalse(prop_drag_col_size))
+    {
+        begin_statement();
+        GenFfiCall(code, { "wxGrid", "EnableDragColSize", "enable_drag_col_size!" },
+                   [&](Code& call)
+                   {
+                       call.False();
+                   });
+    }
+
+    begin_statement();
+    const std::string col_horiz =
+        GridConstant(code, node->as_string(prop_col_label_horiz_alignment), "wxALIGN_CENTER");
+    const std::string col_vert =
+        GridConstant(code, node->as_string(prop_col_label_vert_alignment), "wxALIGN_CENTER");
+    GenFfiCall(code, { "wxGrid", "SetColLabelAlignment", "set_col_label_alignment!" },
+               [&](Code& call)
+               {
+                   call.Str(col_horiz).Comma().Str(col_vert);
+               });
+
+    if (code.IntValue(prop_col_label_size) == -1)
+    {
+        begin_statement();
+        const std::string autosize = GridAutoSizeConstant(code);
+        GenFfiCall(code, { "wxGrid", "SetColLabelSize", "set_col_label_size!" },
+                   [&](Code& call)
+                   {
+                       call.Str(autosize);
+                   });
+    }
+    else if (code.IntValue(prop_col_label_size) == 0)
+    {
+        begin_statement();
+        GenFfiGridNoArgCall(code, "HideColLabels", "hide_col_labels!");
+    }
+    else
+    {
+        begin_statement();
+        GenFfiCall(code, { "wxGrid", "SetColLabelSize", "set_col_label_size!" },
+                   [&](Code& call)
+                   {
+                       call.as_string(prop_col_label_size);
+                   });
+    }
+
+    if (code.HasValue(prop_column_sizes))
+    {
+        int index = 0;
+        for (const auto& column_size: node->as_ArrayString(prop_column_sizes))
+        {
+            begin_statement();
+            GenFfiCall(code, { "wxGrid", "SetColSize", "set_col_size!" },
+                       [&](Code& call)
+                       {
+                           call.itoa(index).Comma().Str(column_size);
+                       });
+            ++index;
+        }
+    }
+
+    if (code.HasValue(prop_col_label_values))
+    {
+        int index = 0;
+        for (const auto& label: node->as_ArrayString(prop_col_label_values))
+        {
+            begin_statement();
+            GenFfiCall(code, { "wxGrid", "SetColLabelValue", "set_col_label_value!" },
+                       [&](Code& call)
+                       {
+                           call.itoa(index).Comma().QuotedString(label);
+                       });
+            ++index;
+        }
+    }
+
+    if (code.IntValue(prop_default_row_size) > 0)
+    {
+        begin_statement();
+        const std::string resize_argument = GridSizeFlagArgument(code, false);
+        GenFfiCall(code, { "wxGrid", "SetDefaultRowSize", "set_default_row_size!" },
+                   [&](Code& call)
+                   {
+                       call.as_string(prop_default_row_size).Comma().Str(resize_argument);
+                   });
+    }
+    else if (code.IsTrue(prop_autosize_rows))
+    {
+        begin_statement();
+        const std::string set_as_min = GridSizeFlagArgument(code, false);
+        GenFfiCall(code, { "wxGrid", "AutoSizeRows", "auto_size_rows!" },
+                   [&](Code& call)
+                   {
+                       call.Str(set_as_min);
+                   });
+    }
+
+    if (code.IsFalse(prop_drag_row_size))
+    {
+        begin_statement();
+        GenFfiCall(code, { "wxGrid", "EnableDragRowSize", "enable_drag_row_size!" },
+                   [&](Code& call)
+                   {
+                       call.False();
+                   });
+    }
+
+    begin_statement();
+    const std::string row_horiz =
+        GridConstant(code, node->as_string(prop_row_label_horiz_alignment), "wxALIGN_CENTER");
+    const std::string row_vert =
+        GridConstant(code, node->as_string(prop_row_label_vert_alignment), "wxALIGN_CENTER");
+    GenFfiCall(code, { "wxGrid", "SetRowLabelAlignment", "set_row_label_alignment!" },
+               [&](Code& call)
+               {
+                   call.Str(row_horiz).Comma().Str(row_vert);
+               });
+
+    if (code.IntValue(prop_row_label_size) == -1)
+    {
+        begin_statement();
+        const std::string autosize = GridAutoSizeConstant(code);
+        GenFfiCall(code, { "wxGrid", "SetRowLabelSize", "set_row_label_size!" },
+                   [&](Code& call)
+                   {
+                       call.Str(autosize);
+                   });
+    }
+    else if (code.IntValue(prop_row_label_size) == 0)
+    {
+        begin_statement();
+        GenFfiGridNoArgCall(code, "HideRowLabels", "hide_row_labels!");
+    }
+    else
+    {
+        begin_statement();
+        GenFfiCall(code, { "wxGrid", "SetRowLabelSize", "set_row_label_size!" },
+                   [&](Code& call)
+                   {
+                       call.as_string(prop_row_label_size);
+                   });
+    }
+
+    if (code.HasValue(prop_row_sizes))
+    {
+        int index = 0;
+        for (const auto& row_size: node->as_ArrayString(prop_row_sizes))
+        {
+            begin_statement();
+            GenFfiCall(code, { "wxGrid", "SetRowSize", "set_row_size!" },
+                       [&](Code& call)
+                       {
+                           call.itoa(index).Comma().Str(row_size);
+                       });
+            ++index;
+        }
+    }
+
+    if (code.HasValue(prop_row_label_values))
+    {
+        int index = 0;
+        for (const auto& label: node->as_ArrayString(prop_row_label_values))
+        {
+            begin_statement();
+            GenFfiCall(code, { "wxGrid", "SetRowLabelValue", "set_row_label_value!" },
+                       [&](Code& call)
+                       {
+                           call.itoa(index).Comma().QuotedString(label);
+                       });
+            ++index;
+        }
+    }
+}
+
 bool GridGenerator::ConstructionCode(Code& code)
 {
+    // wxGrid constructs through the plain-window factory shape every lane declares:
+    // wx_grid_create (wx_grid.f90:1095), wxGrid (wxgrid_gen.jl:3), wx_classes.wxGrid.Create
+    // (wxgrid_gen.lua:22), wx.NewGrid (grid_gen.go:502), Grid::new_full (src/grid.rs:629) and
+    // createWxGrid (wxGrid_gen.ts:1417). The C++ emitter always passes wxWANTS_CHARS, so it is the
+    // factory's default style here too.
+    if (code.is_ffi())
+    {
+        // wxGrid declares no `style` bitlist of its own (src/xml/data_ctrls.xml:308), so the C++
+        // emitter's unconditional wxWANTS_CHARS is the factory's default style too.
+        GenFfiWindowCtor(code, "wxGrid", FfiCtorKind::plain_window, "wxWANTS_CHARS");
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass().ValidParentName().Comma().as_string(prop_id);
     code.PosSizeFlags(code::allow_scaling, false, "wxWANTS_CHARS");
 
@@ -189,6 +610,12 @@ bool GridGenerator::ConstructionCode(Code& code)
 
 bool GridGenerator::SettingsCode(Code& code)
 {
+    if (code.is_ffi())
+    {
+        GenFfiGridSettings(code);
+        return true;
+    }
+
     code.OpenBrace()
         .NodeName()
         .Function("CreateGrid(")

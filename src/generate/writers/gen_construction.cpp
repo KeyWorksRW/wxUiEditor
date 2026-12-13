@@ -40,6 +40,106 @@ GenType aftercode_types[] = {
 };
 // clang-format on
 
+// True for the six kwxFFI lanes, whose sizer calls are class-specific rather than the
+// C++/Python/Ruby `SizerAdd(...)`/`SizerAddWindow(...)` shape.
+[[nodiscard]] static bool IsFfiLanguage(GenLang language)
+{
+    switch (language)
+    {
+        case GenLang::fortran:
+        case GenLang::go:
+        case GenLang::julia:
+        case GenLang::luajit:
+        case GenLang::rust:
+        case GenLang::typescript:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// The kwxFFI splitter's post-child statement. The wrapper's split member takes a mandatory sash
+// position (no binding declares the C++ default), so prop_sashpos is always emitted -- -1 and 0
+// both mean "let wxWidgets choose", exactly as the compiled ports spell it
+// (kwxGO/samples/splitter/main.go:399, kwxJulia/samples/stc/stc_docmap.jl:37):
+//   Fortran    ignored_result = wx_splitter_window_split_vertically(sp, w1, w2, n)
+//   Julia      split_vertically(sp, w1, w2, n)               (returns Bool, no '!')
+//   LuaJIT     sp:SplitVertically(w1, w2, n)
+//   Go         sp.SplitVertically(w1.Ptr(), w2.Ptr(), n)
+//   Rust       sp.split_vertically(&w1, &w2, n)
+//   TypeScript sp.SplitVertically(w1.ptr, w2.ptr, n)
+// Initialize(child) uses the same receiver forms (wx_splitter_window_initialize,
+// wx_splitter_window.f90:124; initialize!, wxsplitterwindow_gen.jl:64; :Initialize,
+// wxsplitterwindow_gen.lua:68; .Initialize, splitterwindow_gen.go:71; .initialize,
+// src/splitter_window.rs:114; .Initialize, wxSplitterWindow_gen.ts:58).
+static void EmitFfiSplitterAfterChildren(Code& gen_code, Node* node, GenLang language)
+{
+    const auto window_ref = [&](Node* child) -> std::string
+    {
+        Code child_code(child, language);
+        child_code.NodeName();
+        const std::string name(child_code.GetCode().ToStdString());
+        if (language == GenLang::go)
+        {
+            return name + ".Ptr()";
+        }
+        if (language == GenLang::typescript)
+        {
+            return name + ".ptr";
+        }
+        if (language == GenLang::rust)
+        {
+            return "&" + name;
+        }
+        return name;
+    };
+
+    if (node->get_ChildCount() == 1)
+    {
+        GenFfiCall(gen_code, { "wxSplitterWindow", "Initialize", "initialize!" },
+                   [&](Code& call)
+                   {
+                       call.Str(window_ref(node->get_Child(0)));
+                   });
+        return;
+    }
+    if (node->get_ChildCount() < 2)
+    {
+        return;
+    }
+
+    const bool is_vertical = node->as_string(prop_splitmode) == "wxSPLIT_VERTICAL";
+    GenFfiCall(gen_code,
+               { "wxSplitterWindow", is_vertical ? "SplitVertically" : "SplitHorizontally",
+                 is_vertical ? "split_vertically" : "split_horizontally", "",
+                 FfiFortranResult::logical },
+               [&](Code& call)
+               {
+                   call.Str(window_ref(node->get_Child(0)))
+                       .Comma()
+                       .Str(window_ref(node->get_Child(1)))
+                       .Comma()
+                       .itoa(node->as_int(prop_sashpos));
+               });
+
+    if (const auto* sash_prop = node->get_PropPtr(prop_sashpos); sash_prop)
+    {
+        if (const auto sash_pos = sash_prop->as_int(); sash_pos != 0 && sash_pos != -1)
+        {
+            // SetSashPosition(position, redraw) -- the redraw flag is a required second argument
+            // in every binding (splitterwindow_gen.go:91, wx_splitter_window.f90:156,
+            // wxsplitterwindow_gen.jl:95, wxsplitterwindow_gen.lua:88, src/splitter_window.rs:134,
+            // wxSplitterWindow_gen.ts:78).
+            gen_code.Eol();
+            GenFfiCall(gen_code, { "wxSplitterWindow", "SetSashPosition", "set_sash_position!" },
+                       [&](Code& call)
+                       {
+                           call.Add(prop_sashpos).Comma().True();
+                       });
+        }
+    }
+}
+
 void BaseCodeGenerator::GenConstruction(Node* node)
 {
     if (auto& disable_langs = node->as_string(prop_disable_language); !disable_langs.empty())
@@ -198,6 +298,89 @@ void BaseCodeGenerator::GenConstruction(Node* node)
             gen_code << "# wxPython 4.2.0 does not support wx.Choicebook.GetControlSizer()";
             gen_code.Eol().Str("# so ").NodeName().Str(" cannot be added to the Choicebook.");
         }
+        else if (gen_code.is_ffi())
+        {
+            // A widget parented directly to a wxChoicebook shares the layout slot beside the
+            // wxChoice control, so it is appended through the book's control sizer. Every binding
+            // exposes that sizer: wx_book_ctrl_base_get_control_sizer (wx_book_ctrl_base.f90:83),
+            // get_control_sizer (wxchoicebook_gen.jl:13), GetControlSizer
+            // (wxbookctrlbase_gen.lua:29), GetControlSizer -> unsafe.Pointer
+            // (bookctrlbase_gen.go:30, re-wrapped by wx.SizerFromPtr: sizer_gen.go:11),
+            // get_control_sizer -> Option<Sizer> (book_ctrl_base.rs:74), GetControlSizer
+            // (wxBookCtrlBase_gen.ts:32). Each add_window/AddWindow declares
+            // (window, option, flag, border, userData); the C++ shape is
+            // Add(item, wxSizerFlags().Expand().Border(wxALL)).
+            Node* const book_node = node->get_Parent();
+            if (gen_code.is_fortran())
+            {
+                // The sizer accessor returns a type(wxsizer_t) by value, so it is captured in a
+                // BLOCK-scoped local before the append -- passing a function result to the
+                // polymorphic INTENT(IN) receiver dummy is not portable, and Fortran needs the
+                // local declared ahead of the call anyway (same shape as gen_book_page.cpp).
+                gen_code.Str("block")
+                    .Eol()
+                    .Tab()
+                    .Str("type(wxsizer_t) :: control_sizer")
+                    .Eol()
+                    .Tab()
+                    .Str("control_sizer = wx_book_ctrl_base_get_control_sizer(")
+                    .NodeName(book_node)
+                    .Str(")")
+                    .Eol()
+                    .Tab()
+                    .Str("call wx_sizer_add_window(control_sizer, ")
+                    .NodeName()
+                    .Str(", 0, ior(wxEXPAND(), wxALL()), 5, c_null_ptr)")
+                    .Eol()
+                    .Str("end block");
+            }
+            else if (gen_code.is_julia())
+            {
+                // add_window! is a plain free function, so the accessor nests as its receiver.
+                gen_code.Str("add_window!(get_control_sizer(")
+                    .NodeName(book_node)
+                    .Str("), ")
+                    .NodeName()
+                    .Str(", 0, KwxFFI.EXPAND() | KwxFFI.ALL(), 5, C_NULL)");
+            }
+            else if (gen_code.is_luajit())
+            {
+                // Colon calls chain: the accessor returns the wrapper, AddWindow is called on it.
+                gen_code.NodeName(book_node)
+                    .Str(":GetControlSizer():AddWindow(")
+                    .NodeName()
+                    .Str(", 0, wx.EXPAND + wx.ALL, 5, nil)");
+            }
+            else if (gen_code.is_go())
+            {
+                // GetControlSizer returns the raw handle; wx.SizerFromPtr re-wraps it as a
+                // borrowed *wx.Sizer (sizer_gen.go:11).
+                gen_code.Str("wx.SizerFromPtr(")
+                    .NodeName(book_node)
+                    .Str(".GetControlSizer()).AddWindow(")
+                    .NodeName()
+                    .Str(".Ptr(), 0, wx.EXPAND|wx.ALL, 5, nil)");
+            }
+            else if (gen_code.is_rust())
+            {
+                // get_control_sizer reports failure through Option, so the Some is unwrapped
+                // explicitly; the book always owns this sizer once it exists.
+                gen_code.NodeName(book_node)
+                    .Str(".get_control_sizer().unwrap().add_window(&")
+                    .NodeName()
+                    .Str(", 0, constants::EXPAND() | constants::ALL(), 5, std::ptr::null_mut())")
+                    .Str(gen_code.get_traits().stmt_end);
+            }
+            else
+            {
+                // TypeScript: GetControlSizer returns wxSizer | null, so the result is asserted.
+                gen_code.NodeName(book_node)
+                    .Str(".GetControlSizer()!.AddWindow(")
+                    .NodeName()
+                    .Str(".ptr, 0, EXPAND | ALL, 5, null)")
+                    .Str(gen_code.get_traits().stmt_end);
+            }
+        }
         else
         {
             gen_code.ParentName()
@@ -310,7 +493,11 @@ void BaseCodeGenerator::GenConstruction(Node* node)
     {
         gen_code.clear();
 
-        if (node->get_ChildCount() == 1)
+        if (gen_code.is_ffi())
+        {
+            EmitFfiSplitterAfterChildren(gen_code, node, m_language);
+        }
+        else if (node->get_ChildCount() == 1)
         {
             gen_code.NodeName();
             gen_code.Function("Initialize(").NodeName(node->get_Child(0)).EndFunction();
@@ -549,6 +736,19 @@ bool BaseCodeGenerator::GenAfterChildren(Node* node, bool need_closing_brace)
         // Code for spacer's is handled by the component's GenConstruction() call
         if (parent->is_Sizer() && !node->is_Gen(gen_spacer))
         {
+            // A wxGridBagSizer child takes the wrapper's own positional signature
+            // (AddWindow/AddSizer/AddWindowAt/AddSizerAt), not the wxSizerFlags form every other
+            // sizer uses -- so it is emitted before the generic per-language sizer-item paths,
+            // which would otherwise spell `grid_bag_sizer:Add(...)` (LuaJIT),
+            // `grid_bag_sizeradd(...)` (Julia) or `wx_GridBagSizer_add(...)` (Fortran), none of
+            // which exists.
+            if (parent->is_Gen(gen_wxGridBagSizer) && IsFfiLanguage(m_language))
+            {
+                GenFfiGridBagChild(m_source, m_language, node->get_Parent(), node,
+                                   node->is_Sizer());
+                return true;
+            }
+
             if (m_language == GenLang::go && !parent->is_Gen(gen_wxGridBagSizer))
             {
                 GenGoSizerItem(m_source, node->get_Parent(), node, node->is_Sizer());
@@ -654,6 +854,21 @@ void BaseCodeGenerator::GenParentSizer(Node* node, bool need_closing_brace)
 {
     const NodeDeclaration* declaration = node->get_NodeDeclaration();
     BaseGenerator* generator = declaration->get_Generator();
+
+    // A child of a wxGridBagSizer is added through the sizer's own positional members, which no
+    // other sizer declares; see GenConstruction() above for why this precedes the per-language
+    // wrappers.
+    if (node->get_Parent()->is_Gen(gen_wxGridBagSizer) && !node->is_Gen(gen_spacer) &&
+        IsFfiLanguage(m_language))
+    {
+        Code after(node, m_language);
+        if (generator->AfterChildrenCode(after))
+        {
+            m_source->writeLine(after);
+        }
+        GenFfiGridBagChild(m_source, m_language, node->get_Parent(), node, node->is_Sizer());
+        return;
+    }
 
     if (m_language == GenLang::go && !node->get_Parent()->is_Gen(gen_wxGridBagSizer))
     {

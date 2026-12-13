@@ -44,8 +44,39 @@ void WrapSizerGenerator::AfterCreation(wxObject* wxobject, wxWindow* /*wxparent*
     }
 }
 
+// ConstructionCode() reads the orientation and the wrap flags. The constructor is the class
+// factory, not `Class(...)`: kwxFortran `wx_wrap_sizer_create(orient, flags)`, kwxGO
+// `wx.NewWrapSizer(orient, flags)`, kwxRust `WrapSizer::new(orient, flags)`, kwxLuaJIT
+// `wx_classes.wxWrapSizer.Create(...)`, kwxTypeScript `createWxWrapSizer(...)!` and kwxJulia
+// `wxWrapSizer(orient, flags)` -- each requires exactly (orientation, flags).
+//
+// Both arguments go through GetFfiFlagExpression(): Code::Add() spells a Fortran constant
+// `wx_HORIZONTAL` (the class-prefix form), which the wrapper does not declare — it publishes
+// `wxHORIZONTAL()` and the wrap flag functions (kwxffi_global.f90:8236/6578/13058).
 bool WrapSizerGenerator::ConstructionCode(Code& code)
 {
+    if (code.is_ffi())
+    {
+        GenFfiSizerCtorHead(code);
+        code.Str(GetFfiFlagExpression(code, code.node()->as_string(prop_orientation))).Comma();
+        if (code.HasValue(prop_wrap_flags))
+        {
+            code.Str(GetFfiFlagExpression(code, code.node()->as_string(prop_wrap_flags)));
+        }
+        else
+        {
+            code.Str("0");
+        }
+        GenFfiSizerCtorTail(code);
+
+        const wxSize min_size = code.node()->as_wxSize(prop_minimum_size);
+        if (min_size.GetX() != -1 || min_size.GetY() != -1)
+        {
+            GenFfiSizerSetMinSize(code, min_size);
+        }
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass().as_string(prop_orientation).Comma();
     if (code.HasValue(prop_wrap_flags))
     {
@@ -67,6 +98,16 @@ bool WrapSizerGenerator::ConstructionCode(Code& code)
 
 bool WrapSizerGenerator::AfterChildrenCode(Code& code)
 {
+    if (code.is_ffi())
+    {
+        if (code.IsTrue(prop_hide_children))
+        {
+            GenFfiSizerShowItems(code, false);
+        }
+        GenFfiSizerAttachToParent(code);
+        return true;
+    }
+
     if (code.IsTrue(prop_hide_children))
     {
         code.NodeName().Function("ShowItems(").False().EndFunction();

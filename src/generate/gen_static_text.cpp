@@ -282,15 +282,52 @@ bool StaticTextGenerator::SettingsCode(Code& code)
 {
     if (code.node()->as_bool(prop_markup) && code.node()->as_int(prop_wrap) <= 0)
     {
-        code.NodeName().Function("SetLabelMarkup(");
-        code.QuotedString(prop_label);
-        code.EndFunction();
+        if (code.is_julia())
+        {
+            // set_label_markup(info_text, "<label>") -- kwxJulia has no operator form: the member
+            // is a free function taking the receiver as the first argument, so the generic
+            // NodeName().Function("SetLabelMarkup(") path would concatenate the two names and pass
+            // no receiver (wxcontrol_gen.jl:84). It returns Bool, hence no `!` suffix.
+            code.Str("set_label_markup(").NodeName().Comma().QuotedString(prop_label).EndFunction();
+        }
+        else
+        {
+            code.NodeName().Function("SetLabelMarkup(");
+            code.QuotedString(prop_label);
+            code.EndFunction();
+        }
     }
 
     // Note that wrap MUST be called after the text is set, otherwise it will be ignored.
     if (code.node()->as_int(prop_wrap) > 0)
     {
-        code.Eol(eol_if_empty).NodeName().Function("Wrap(").as_string(prop_wrap).EndFunction();
+        if (code.is_julia())
+        {
+            // wrap!(info_text, <width>) -- receiver first; the void member keeps the trailing `!`
+            // (wxstatictext_gen.jl:17, declared on wxStaticTextBaseBase).
+            code.Eol(eol_if_empty)
+                .Str("wrap!(")
+                .NodeName()
+                .Comma()
+                .as_string(prop_wrap)
+                .EndFunction();
+        }
+        else if (code.is_fortran())
+        {
+            // call wx_static_text_wrap(info_text, <width>) -- a subroutine taking the receiver
+            // first (wx_static_text.f90:35). The generic NodeName().Function("Wrap(") path would
+            // emit the non-existent `info_text_wrap(...)` and omit the required `call `.
+            code.Eol(eol_if_empty)
+                .Str("call wx_static_text_wrap(")
+                .NodeName()
+                .Comma()
+                .as_string(prop_wrap)
+                .EndFunction();
+        }
+        else
+        {
+            code.Eol(eol_if_empty).NodeName().Function("Wrap(").as_string(prop_wrap).EndFunction();
+        }
     }
 
     return true;

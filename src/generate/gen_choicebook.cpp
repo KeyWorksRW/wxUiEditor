@@ -8,6 +8,7 @@
 
 #include <wx/choicebk.h>  // wxChoicebook: wxChoice and wxNotebook combination
 
+#include "code.h"           // Code -- Helper class for generating code
 #include "gen_common.h"     // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"  // Common XRC generating functions
 #include "mockup_parent.h"  // Top-level MockUp Parent window
@@ -40,6 +41,23 @@ void ChoicebookGenerator::OnPageChanged(wxBookCtrlEvent& event)
 
 bool ChoicebookGenerator::ConstructionCode(Code& code)
 {
+    // All six kwxFFI lanes construct through the plain-window factory shape (parent, id, x, y,
+    // width, height, style), which GenFfiWindowCtor() already spells for the other controls:
+    // wx_choicebook_create (wx_choicebook.f90:66), wxChoicebook (wxchoicebook_gen.jl:3),
+    // wx_classes.wxChoicebook.Create (wxchoicebook_gen.lua:22), wx.NewChoicebook
+    // (choicebook_gen.go:35), Choicebook::new_full (choicebook.rs:79), and createWxChoicebook
+    // (wxChoicebook_gen.ts:123, which returns `wxChoicebook | null` and is asserted).
+    //
+    // wxCHB_DEFAULT is this class's declared style default (src/xml/containers.xml:138-149), and
+    // the node is initialized with it, so prop_style already carries it. The helper's own default
+    // stays "0": GetFfiFactoryStyle() appends the default and then prop_style without de-duping,
+    // so passing the constant there as well would emit the same bit twice.
+    if (code.is_ffi())
+    {
+        GenFfiWindowCtor(code, "wxChoicebook", FfiCtorKind::plain_window, "0");
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass();
     code.ValidParentName().Comma().as_string(prop_id).PosSizeFlags(code::allow_scaling, false,
                                                                    "wxCHB_DEFAULT");

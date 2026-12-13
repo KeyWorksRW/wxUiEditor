@@ -969,6 +969,113 @@ void Code::GenerateSVGBundle(const wxue::StringVector& parts, bool get_bitmap,
 
 void Code::GenerateARTBundle(const wxue::StringVector& parts, bool get_bitmap)
 {
+    if (is_ffi())
+    {
+        // Every kwxFFI binding exposes the art provider as a free/static function whose size is two
+        // plain integers, not a wxSize object. Emitting `wxArtProvider.GetBitmapBundle(a, b,
+        // wxSize(w, h))` is what broke Go (`too many arguments in conversion to wx.Size` and
+        // `wx.ArtProvider.GetBitmapBundle undefined`) and TypeScript (`typeof wxSize is not
+        // callable`). The per-language spellings below are the compiled-call forms:
+        //   Go         wx.ArtProvider_GetBitmapBundle(id, client, w, h)
+        //   TypeScript wxArtProvider_GetBitmapBundle(id, client, w, h)
+        //   Rust       ArtProvider::get_bitmap_bundle(id, client, Size { .. })
+        //   Julia      wxArtProvider_GetBitmapBundle(id, client, w, h)
+        //   Fortran    wx_art_provider_get_bitmap_bundle(id, client, w, h)
+        //   LuaJIT     wx_classes.wxArtProvider.GetBitmapBundle(id, client, w, h)
+        // Sources: artprovider_gen.go:43, kwx_free_functions_gen.ts:4806, src/art_provider.rs:75,
+        // wxartprovider_gen.jl:24, wx_art_provider.f90:63, wxartprovider_gen.lua:38.
+        wxue::string art_id(parts[IndexArtID]);
+        wxue::string art_client;
+        if (const size_t pos = art_id.find('|'); wxue::is_found(pos))
+        {
+            art_client = art_id.subview(pos + 1);
+            art_id.erase(pos);
+        }
+        if (art_client.empty())
+        {
+            // The free-function form declares the client as a required argument, unlike the C++
+            // overload; wxART_OTHER is the default client every sample passes.
+            art_client = "wxART_OTHER";
+        }
+
+        int width = -1;
+        int height = -1;
+        if (parts.size() > IndexSize && !parts[IndexSize].empty())
+        {
+            const wxSize size = GetSizeInfo(parts[IndexSize]);
+            if (size != wxDefaultSize)
+            {
+                width = size.x;
+                height = size.y;
+            }
+        }
+
+        auto strip_wx = [](std::string_view name)
+        {
+            return std::string(name.starts_with("wx") ? name.substr(2) : name);
+        };
+        const std::string art_constant = FfiConstant(strip_wx(art_id));
+        const std::string client_constant = FfiConstant(strip_wx(art_client));
+
+        // The function name differs only in the GetBitmap/GetBitmapBundle pair, and each lane has
+        // exactly one spelling for each.
+        std::string function;
+        switch (m_language)
+        {
+            case GenLang::go:
+                function =
+                    get_bitmap ? "wx.ArtProvider_GetBitmap(" : "wx.ArtProvider_GetBitmapBundle(";
+                break;
+            case GenLang::typescript:
+                function =
+                    get_bitmap ? "wxArtProvider_GetBitmap(" : "wxArtProvider_GetBitmapBundle(";
+                break;
+            case GenLang::rust:
+                function =
+                    get_bitmap ? "ArtProvider::get_bitmap(" : "ArtProvider::get_bitmap_bundle(";
+                break;
+            case GenLang::julia:
+                function =
+                    get_bitmap ? "wxArtProvider_GetBitmap(" : "wxArtProvider_GetBitmapBundle(";
+                break;
+            case GenLang::fortran:
+                function = get_bitmap ? "wx_art_provider_get_bitmap(" :
+                                        "wx_art_provider_get_bitmap_bundle(";
+                break;
+            default:  // GenLang::luajit
+                function = get_bitmap ? "wx_classes.wxArtProvider.GetBitmap(" :
+                                        "wx_classes.wxArtProvider.GetBitmapBundle(";
+                break;
+        }
+
+        // Rust is the only lane that takes a Size value instead of two integers, and returns an
+        // Option the emitter unwraps (the same treatment every other Rust factory result gets).
+        if (m_language == GenLang::rust)
+        {
+            Str(function)
+                .Str(art_constant)
+                .Comma()
+                .Str(client_constant)
+                .Str(", wx::support::Size { width: ")
+                .itoa(width)
+                .Str(", height: ")
+                .itoa(height)
+                .Str(" }).unwrap()");
+            return;
+        }
+
+        Str(function)
+            .Str(art_constant)
+            .Comma()
+            .Str(client_constant)
+            .Comma()
+            .itoa(width)
+            .Comma()
+            .itoa(height)
+            .Str(m_language == GenLang::typescript ? ")!" : ")");
+        return;
+    }
+
     Class("wxArtProvider");
     if (get_bitmap)
     {

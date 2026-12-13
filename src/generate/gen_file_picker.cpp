@@ -10,6 +10,7 @@
 
 #include "gen_file_picker.h"
 
+#include "ffi_names.h"                   // GetGoParentRef, GetJuliaParentRef, ...
 #include "gen_common.h"                  // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"               // Common XRC generating functions
 #include "node.h"                        // Node class
@@ -49,6 +50,67 @@ wxObject* FilePickerGenerator::CreateMockup(Node* node, wxObject* parent)
 
 bool FilePickerGenerator::ConstructionCode(Code& code)
 {
+    // The kwxFFI factories take the full positional list (parent, id, x, y, w, h, path, message,
+    // wildcard, style) -- the C++ shape `wxFilePickerCtrl(parent, id, path, message, wildcard,
+    // ...)` names nothing callable in any binding (filepickerctrl_gen.go:38,
+    // wx_file_picker_ctrl.f90:55).
+    if (code.is_ffi())
+    {
+        const Node* node = code.node();
+        const std::string path = node->as_string(prop_initial_path);
+        const std::string message = node->as_string(prop_message);
+        const std::string wildcard = node->as_string(prop_wildcard);
+        // wxFileSelectorPromptStr is not bound in any kwxFFI language; its L0 value is "Select a
+        // file" (fldlgcmn.cpp:39), which wx_filepickerctrl.cpp:19 itself falls back to when the
+        // caller passes null.
+        const std::string style =
+            node->HasValue(prop_style) ? node->as_string(prop_style) : "wxFLP_DEFAULT_STYLE";
+
+        GenFfiPickerCtor(
+            code, "wxFilePickerCtrl", FfiPickerArgs::after_size,
+            [&](Code& emit)
+            {
+                emit.Comma();
+                if (!path.empty())
+                {
+                    emit.QuotedString(path);
+                }
+                else
+                {
+                    emit.Str("\"\"");
+                }
+                emit.Comma();
+                if (!message.empty())
+                {
+                    emit.QuotedString(message);
+                }
+                else
+                {
+                    emit.Str("\"Select a file\"");
+                }
+                emit.Comma();
+                if (!wildcard.empty())
+                {
+                    emit.QuotedString(wildcard);
+                }
+                else
+                {
+                    // The default wildcard is a real wxString in five of the six bindings, so it
+                    // must be spelled; TypeScript's factory accepts `string | Pointer` and the
+                    // native wrapper substitutes its own default for a null handle
+                    // (wx_filepickerctrl.cpp:20).
+                    emit.Str(code.is_typescript() ? "null" :
+                             code.is_go() || code.is_luajit() ?
+                                                    "wx.FileSelectorDefaultWildcardStr" :
+                             code.is_fortran() ? "wxFileSelectorDefaultWildcardStr()" :
+                             code.is_julia()   ? "KwxFFI.FileSelectorDefaultWildcardStr()" :
+                                                 "constants::FileSelectorDefaultWildcardStr()");
+                }
+            },
+            style);
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass();
     code.ValidParentName().Comma().as_string(prop_id).Comma();
 
@@ -94,7 +156,16 @@ bool FilePickerGenerator::SettingsCode(Code& code)
         // wxDialog and wxFrame will set the focus to this control after all controls are created.
         if (!form->is_Gen(gen_wxDialog) && !form->is_Type(type_frame_form))
         {
-            code.NodeName().Function("SetFocus(").EndFunction();
+            // The generic NodeName().Function() path emits `wx_window_set_focus()`-less garbage in
+            // Fortran/Julia, where focus is a receiver-first module function.
+            if (code.is_ffi())
+            {
+                GenFfiSetFocus(code);
+            }
+            else
+            {
+                code.NodeName().Function("SetFocus(").EndFunction();
+            }
         }
     }
 

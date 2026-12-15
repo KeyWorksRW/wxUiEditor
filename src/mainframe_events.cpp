@@ -13,6 +13,7 @@
 #include <wx/config.h>       // wxConfig base header
 #include <wx/filedlg.h>      // wxFileDialog base header
 #include <wx/infobar.h>      // declaration of wxInfoBarBase defining common API of wxInfoBar
+#include <wx/persist.h>      // wxPersistenceManager class
 #include <wx/stc/stc.h>      // Scintilla
 
 #include "wxue_namespace/wxue_string.h"  // wxue::string
@@ -370,13 +371,26 @@ void MainFrame::OnClose(wxCloseEvent& event)
 #if defined(INTERNAL_TESTING)
     config->SetPath("/debug_history");
     m_ImportHistory.Save(*config);
-    config->SetPath("/");
 
     if (g_pMsgLogging)
     {
         g_pMsgLogging->CloseLogger();
     }
 #endif
+
+    // wxPersistenceManager::GetKey() returns a relative key resolved against the current config
+    // path. Save both splitters explicitly from the config root, and leave the path there so the
+    // destroy-time SaveAndUnregister also writes to the root keys.
+    config->SetPath("/");
+    if (m_MainSplitter)
+    {
+        wxPersistenceManager::Get().Save(m_MainSplitter);
+    }
+    if (m_SecondarySplitter)
+    {
+        wxPersistenceManager::Get().Save(m_SecondarySplitter);
+    }
+
     event.Skip();
 }
 

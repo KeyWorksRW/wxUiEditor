@@ -41,7 +41,7 @@ bool EditListBoxGenerator::ConstructionCode(Code& code)
     // `new_full(parent, id, label, rect, style)` (editable_list_box.rs:56/63).
     if (code.is_ffi())
     {
-        GenFfiWindowCtor(code, "wxEditableListBox", FfiCtorKind::labelled_window);
+        GenFfiWindowCtor(code, "wxEditableListBox", FfiCtorKind::labeled_window);
         return true;
     }
 

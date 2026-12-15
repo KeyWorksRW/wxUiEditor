@@ -171,7 +171,7 @@ void Code::AddFunctionWithOperatorLua(wxue::string_view text)
     // LuaJIT calls a module-table member with the colon operator: `frame:SetTitle(text)`
     // (wxframe_gen.lua:79). Every one of the wrapper's 14,000-odd members is spelled in
     // PascalCase, so the text is emitted unchanged — the project's function_case setting cannot
-    // be honoured here because no snake_case member exists to call.
+    // be honored here because no snake_case member exists to call.
     *this << ':' << text;
 }
 

@@ -170,7 +170,7 @@ SvgToIcoDlg::SvgToIcoDlg(wxWindow* parent)
 void SvgToIcoDlg::OnInit(wxInitDialogEvent& event)
 {
     // The affirmative button is created by the wxStdDialogButtonSizer in the base class, so it
-    // can only be relabelled from here.
+    // can only be relabeled from here.
     if (wxWindow* ok_button = FindWindow(wxID_OK); ok_button != nullptr)
     {
         ok_button->SetLabel("Convert");

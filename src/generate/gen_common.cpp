@@ -1568,19 +1568,19 @@ void GenFfiPickerCtor(Code& code, std::string_view wx_class, FfiPickerArgs kind,
 {
     Node* node = code.node();
 
-    // The marshalling preamble (a materialized colour, a C string table) has to exist before the
+    // The mashaling preamble (a materialized colour, a C string table) has to exist before the
     // construction statement that consumes it.
     if (options.emit_preamble)
     {
         options.emit_preamble(code);
     }
 
-    // FfiPickerArgs::labelled_after_size puts the per-control arguments in the same slot as
+    // FfiPickerArgs::labeled_after_size puts the per-control arguments in the same slot as
     // after_size: after the geometry, before the style.
     const bool extra_after_size =
-        kind == FfiPickerArgs::after_size || kind == FfiPickerArgs::labelled_after_size;
+        kind == FfiPickerArgs::after_size || kind == FfiPickerArgs::labeled_after_size;
 
-    // A labelled factory (wxRadioBox) takes its label between the id and the geometry; it is
+    // A labeled factory (wxRadioBox) takes its label between the id and the geometry; it is
     // emitted exactly as GenFfiWindowCtor spells it.
     const auto emit_label = [&]()
     {
@@ -1611,7 +1611,7 @@ void GenFfiPickerCtor(Code& code, std::string_view wx_class, FfiPickerArgs kind,
         code.NodeName().Str(" := ").Str(factory).Str("(");
         code.Str(GetGoParentRef(node));
         GenGoWindowIdArg(code);
-        if (kind == FfiPickerArgs::labelled_after_size)
+        if (kind == FfiPickerArgs::labeled_after_size)
         {
             emit_label();
         }
@@ -1645,7 +1645,7 @@ void GenFfiPickerCtor(Code& code, std::string_view wx_class, FfiPickerArgs kind,
         }
         code.NodeName().Str(" = ").Str(factory).Str("(").Str(GetFortranParentRef(node));
         code.Comma().Str(GetFortranIdExpression(node));
-        if (kind == FfiPickerArgs::labelled_after_size)
+        if (kind == FfiPickerArgs::labeled_after_size)
         {
             emit_label();
         }
@@ -1690,7 +1690,7 @@ void GenFfiPickerCtor(Code& code, std::string_view wx_class, FfiPickerArgs kind,
             code.AddAuto().NodeName().Str(" = ").Str(factory).Str("(");
             code.Str(GetJuliaParentRef(node)).Comma().Str(GetJuliaIdExpression(node));
         }
-        if (kind == FfiPickerArgs::labelled_after_size)
+        if (kind == FfiPickerArgs::labeled_after_size)
         {
             emit_label();
         }
@@ -1724,7 +1724,7 @@ void GenFfiPickerCtor(Code& code, std::string_view wx_class, FfiPickerArgs kind,
         }
         code.AddAuto().NodeName().Str(" = ").Str(factory).Str("(");
         code.Str(GetLuaJITParentRef(node)).Comma().Str(GetLuaJITIdExpression(node));
-        if (kind == FfiPickerArgs::labelled_after_size)
+        if (kind == FfiPickerArgs::labeled_after_size)
         {
             emit_label();
         }
@@ -1759,7 +1759,7 @@ void GenFfiPickerCtor(Code& code, std::string_view wx_class, FfiPickerArgs kind,
         code.Str("let ").NodeName().Str(" = ").Str(factory);
         code.Str("::new_full(").Str(GetRustParentRef(node)).Comma();
         code.Str(GetRustIdExpression(node));
-        if (kind == FfiPickerArgs::labelled_after_size)
+        if (kind == FfiPickerArgs::labeled_after_size)
         {
             emit_label();
         }
@@ -1822,7 +1822,7 @@ void GenFfiPickerCtor(Code& code, std::string_view wx_class, FfiPickerArgs kind,
     {
         code.Add("wxID_ANY");
     }
-    if (kind == FfiPickerArgs::labelled_after_size)
+    if (kind == FfiPickerArgs::labeled_after_size)
     {
         emit_label();
     }
@@ -1911,7 +1911,7 @@ static void EmitRustWindowCtor(Code& code, std::string_view wx_class, FfiCtorKin
         // new() takes only the arguments the type's short builder declares.
         switch (kind)
         {
-            case FfiCtorKind::labelled_window:
+            case FfiCtorKind::labeled_window:
                 code.Comma();
                 if (node->HasValue(prop_label))
                 {
@@ -1941,7 +1941,7 @@ static void EmitRustWindowCtor(Code& code, std::string_view wx_class, FfiCtorKin
     }
 
     emit_id();
-    if (kind == FfiCtorKind::labelled_window)
+    if (kind == FfiCtorKind::labeled_window)
     {
         code.Comma();
         if (node->HasValue(prop_label))
@@ -2228,7 +2228,7 @@ void GenFfiWindowCtor(Code& code, std::string_view wx_class, FfiCtorKind kind,
             break;
     }
 
-    if (kind == FfiCtorKind::labelled_window)
+    if (kind == FfiCtorKind::labeled_window)
     {
         emit_label();
     }

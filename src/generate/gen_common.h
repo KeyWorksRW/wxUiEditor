@@ -240,7 +240,7 @@ void GenFfiGridBagSpacer(Code& code);
 enum class FfiCtorKind : std::uint8_t
 {
     plain_window,     // parent, id, x, y, width, height, style
-    labelled_window,  // parent, id, label, x, y, width, height, style
+    labeled_window,  // parent, id, label, x, y, width, height, style
     item_list,        // parent, id, x, y, width, height, count, items, style
     rearrange,        // parent, id, x, y, width, height, order, items, style
 };
@@ -316,13 +316,13 @@ void GenFfiSetFocus(Code& code);
 // Where a picker factory's per-control arguments sit relative to the geometry. wxFilePickerCtrl and
 // wxDirPickerCtrl take their path/message/wildcard between the size and the style; the font,
 // colour, date and time pickers take a single initial-value argument between the id and the
-// position. wxRadioBox is the labelled factory: a label after the id, then the choice table.
+// position. wxRadioBox is the labeled factory: a label after the id, then the choice table.
 enum class FfiPickerArgs : std::uint8_t
 {
     none,                 // parent, id, x, y, width, height, style
     before_size,          // parent, id, <extra>, x, y, width, height, style
     after_size,           // parent, id, x, y, width, height, <extra>, style
-    labelled_after_size,  // parent, id, <label>, x, y, width, height, <extra>, style
+    labeled_after_size,  // parent, id, <label>, x, y, width, height, <extra>, style
 };
 
 // Overrides for a picker whose binding spells its factory differently from the default
@@ -341,12 +341,12 @@ struct FfiPickerCtorOptions
     // wrapper the factory copied). Never called for a language that leaves it empty.
     std::function<void(Code&)> emit_trailer;
 
-    // Emitted on its own line(s) BEFORE the construction statement -- the marshalling preamble a
+    // Emitted on its own line(s) BEFORE the construction statement -- the mashaling preamble a
     // factory needs (a materialized colour, a C string table). Never called when empty.
     std::function<void(Code&)> emit_preamble;
 
     // Julia: text emitted between `= ` and the factory name -- `GC.@preserve <bufs> <ptrs> ` for a
-    // factory whose marshalling locals must stay rooted across the call (the radio-box char**).
+    // factory whose mashaling locals must stay rooted across the call (the radio-box char**).
     // Owned, because the caller builds it from concatenated locals (a string_view would dangle).
     std::string julia_prefix;
 

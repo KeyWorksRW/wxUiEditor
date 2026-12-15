@@ -156,7 +156,7 @@ static void EmitFfiRadioBoxCtor(Code& code, const std::vector<NODEPROP_RADIOBOX_
         // Go takes the labels as a []string, so its factory marshals them itself.
         const FfiPickerCtorOptions options;
         GenFfiPickerCtor(
-            code, "wxRadioBox", FfiPickerArgs::labelled_after_size,
+            code, "wxRadioBox", FfiPickerArgs::labeled_after_size,
             [&](Code& emit)
             {
                 emit.Str(", []string{");
@@ -184,7 +184,7 @@ static void EmitFfiRadioBoxCtor(Code& code, const std::vector<NODEPROP_RADIOBOX_
         FfiPickerCtorOptions options;
         options.fortran_style_width = FfiStyleWidth::int_width;
         GenFfiPickerCtor(
-            code, "wxRadioBox", FfiPickerArgs::labelled_after_size,
+            code, "wxRadioBox", FfiPickerArgs::labeled_after_size,
             [&](Code& emit)
             {
                 size_t max_len = 1;
@@ -267,7 +267,7 @@ static void EmitFfiRadioBoxCtor(Code& code, const std::vector<NODEPROP_RADIOBOX_
         };
 
         GenFfiPickerCtor(
-            code, "wxRadioBox", FfiPickerArgs::labelled_after_size,
+            code, "wxRadioBox", FfiPickerArgs::labeled_after_size,
             [&](Code& emit)
             {
                 emit.Comma()
@@ -336,7 +336,7 @@ static void EmitFfiRadioBoxCtor(Code& code, const std::vector<NODEPROP_RADIOBOX_
         };
 
         GenFfiPickerCtor(
-            code, "wxRadioBox", FfiPickerArgs::labelled_after_size,
+            code, "wxRadioBox", FfiPickerArgs::labeled_after_size,
             [&](Code& emit)
             {
                 emit.Comma()
@@ -395,7 +395,7 @@ static void EmitFfiRadioBoxCtor(Code& code, const std::vector<NODEPROP_RADIOBOX_
         };
 
         GenFfiPickerCtor(
-            code, "wxRadioBox", FfiPickerArgs::labelled_after_size,
+            code, "wxRadioBox", FfiPickerArgs::labeled_after_size,
             [&](Code& emit)
             {
                 emit.Comma()
@@ -456,7 +456,7 @@ static void EmitFfiRadioBoxCtor(Code& code, const std::vector<NODEPROP_RADIOBOX_
     };
 
     GenFfiPickerCtor(
-        code, "wxRadioBox", FfiPickerArgs::labelled_after_size,
+        code, "wxRadioBox", FfiPickerArgs::labeled_after_size,
         [&](Code& emit)
         {
             emit.Comma()

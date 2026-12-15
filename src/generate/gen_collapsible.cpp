@@ -62,7 +62,7 @@ void CollapsiblePaneGenerator::OnCollapse(wxCollapsiblePaneEvent& event)
 bool CollapsiblePaneGenerator::ConstructionCode(Code& code)
 {
     // All six kwxFFI lanes construct through a factory whose shape is (parent, id, label, x, y,
-    // width, height, style) -- the labelled_window kind GenFfiWindowCtor() already spells:
+    // width, height, style) -- the labeled_window kind GenFfiWindowCtor() already spells:
     // wx_collapsible_pane_create (wx_collapsible_pane.f90:25), wxCollapsiblePane
     // (wxcollapsiblepane_gen.jl:3), wx_classes.wxCollapsiblePane.Create
     // (wxcollapsiblepane_gen.lua:22), wx.NewCollapsiblePane (collapsiblepane_gen.go:21),
@@ -78,7 +78,7 @@ bool CollapsiblePaneGenerator::ConstructionCode(Code& code)
     // de-duping, so passing the constant there as well would emit the same bit twice.
     if (code.is_ffi())
     {
-        GenFfiWindowCtor(code, "wxCollapsiblePane", FfiCtorKind::labelled_window, "0");
+        GenFfiWindowCtor(code, "wxCollapsiblePane", FfiCtorKind::labeled_window, "0");
         return true;
     }
 

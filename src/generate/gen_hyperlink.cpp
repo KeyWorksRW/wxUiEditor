@@ -67,7 +67,7 @@ bool HyperlinkGenerator::ConstructionCode(Code& code)
 {
     // The six kwxFFI lanes construct through the per-language factory. The factory takes the
     // parent, id, label, url, then the geometry and style -- a two-string shape the shared
-    // GenFfiWindowCtor() (plain / labelled / item-list) cannot express, so each lane is spelled
+    // GenFfiWindowCtor() (plain / labeled / item-list) cannot express, so each lane is spelled
     // here: wx.NewHyperlinkCtrl (hyperlinkctrl_gen.go:21), wxHyperlinkCtrl
     // (wxhyperlinkctrl_gen.jl:3), wx_classes.wxHyperlinkCtrl.Create (wxhyperlinkctrl_gen.lua:22),
     // wx_hyperlink_ctrl_create (wx_hyperlink_ctrl.f90:31), HyperlinkCtrl::new_full

@@ -603,7 +603,7 @@ bool StyledTextGenerator::ConstructionCode(Code& code)
         // createWxStyledTextCtrl returns a bare Pointer, so the wrapper is built around it with the
         // class constructor (constructor(ptr, borrowed = false)). wxStyledTextCtrl is imported by
         // the generated import scanner; wrapWxStyledTextCtrl would not be, because its name has no
-        // createWx/wx prefix the scanner recognises.
+        // createWx/wx prefix the scanner recognizes.
         code.Str("const ")
             .NodeName()
             .Str(" = new wxStyledTextCtrl(")

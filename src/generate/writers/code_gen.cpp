@@ -126,8 +126,8 @@ static void EmitFfiColourSetting(Code& code, GenEnum::PropName colour_prop, bool
     std::string temp_stem;
     if (code.is_go())
     {
-        receiver = node->is_Form() ? GetGoFormReceiver(code.node()) :
-                                     FfiLocalName(node, GenLang::go);
+        receiver =
+            node->is_Form() ? GetGoFormReceiver(code.node()) : FfiLocalName(node, GenLang::go);
         temp_stem = node->is_Form() ? "form" : receiver;
     }
     else if (code.is_typescript())
@@ -138,26 +138,27 @@ static void EmitFfiColourSetting(Code& code, GenEnum::PropName colour_prop, bool
     }
     else if (code.is_rust())
     {
-        receiver = node->is_Form() ? GetRustFormVar(code.node()) : FfiLocalName(node, GenLang::rust);
+        receiver =
+            node->is_Form() ? GetRustFormVar(code.node()) : FfiLocalName(node, GenLang::rust);
         temp_stem = receiver;
     }
     else if (code.is_julia())
     {
-        receiver = node->is_Form() ? GetJuliaFormVar(code.node()) :
-                                     FfiLocalName(node, GenLang::julia);
+        receiver =
+            node->is_Form() ? GetJuliaFormVar(code.node()) : FfiLocalName(node, GenLang::julia);
         temp_stem = receiver;
     }
     else if (code.is_luajit())
     {
-        receiver = node->is_Form() ? GetLuaJITFormVar(code.node()) :
-                                     FfiLocalName(node, GenLang::luajit);
+        receiver =
+            node->is_Form() ? GetLuaJITFormVar(code.node()) : FfiLocalName(node, GenLang::luajit);
         temp_stem = receiver;
     }
     else
     {
         // Fortran: the local lives inside its own BLOCK, so one fixed spelling cannot collide.
-        receiver = node->is_Form() ? GetFortranFormVar(code.node()) :
-                                     FfiLocalName(node, GenLang::fortran);
+        receiver =
+            node->is_Form() ? GetFortranFormVar(code.node()) : FfiLocalName(node, GenLang::fortran);
         temp_stem = receiver;
     }
 

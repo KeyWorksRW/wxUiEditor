@@ -67,7 +67,8 @@ auto CalendarCtrlGenerator::ConstructionCode(Code& code) -> bool
     if (code.is_ffi())
     {
         const std::string class_name =
-            IsGenericVersion(code.node()) ? "wxGenericCalendarCtrl" : "wxCalendarCtrl";        const bool needs_date = code.is_fortran() || code.is_rust();
+            IsGenericVersion(code.node()) ? "wxGenericCalendarCtrl" : "wxCalendarCtrl";
+        const bool needs_date = code.is_fortran() || code.is_rust();
         const std::string date_var =
             std::string(code.is_rust() ? FfiLocalName(code.node(), GenLang::rust) :
                                          FfiLocalName(code.node(), GenLang::fortran)) +
@@ -99,7 +100,8 @@ auto CalendarCtrlGenerator::ConstructionCode(Code& code) -> bool
             // the declaration name (gen_fortran.cpp NeedsFortranLocal -> ClassTypeName), and
             // wx_generic_calendar_ctrl_create returns the sibling type(wxgenericcalendarctrl_t)
             // (wx_generic_calendar_ctrl.f90:26), which a wxcalendarctrl_t local cannot hold. The
-            // generic variant is the hidden compatibility flag documented at src/xml/widgets.xml:508.
+            // generic variant is the hidden compatibility flag documented at
+            // src/xml/widgets.xml:508.
             code.NodeName()
                 .Str(" = wx_calendar_ctrl_create(")
                 .Str(GetFortranParentRef(code.node()));

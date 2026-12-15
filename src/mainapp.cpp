@@ -659,7 +659,8 @@ int App::OnRun()
     parser.AddLongOption("dump_ui_ir", "write the project's UI IR and exit", wxCMD_LINE_VAL_STRING,
                          wxCMD_LINE_HIDDEN);
 
-    // Writes the full pair-level capability matrix to the path given on the command line, then exits.
+    // Writes the full pair-level capability matrix to the path given on the command line, then
+    // exits.
     parser.AddLongOption("gen_supported", "write the full kwx supported matrix and exit",
                          wxCMD_LINE_VAL_STRING, wxCMD_LINE_HIDDEN);
 

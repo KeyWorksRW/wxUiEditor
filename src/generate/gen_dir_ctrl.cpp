@@ -53,10 +53,11 @@ bool GenericDirCtrlGenerator::ConstructionCode(Code& code)
         // Non-const because every kwx helper below takes Node* (ffi_names.h / gen_common.h).
         Node* node = code.node();
         // The C++ emitter composes wxDIRCTRL_DEFAULT_STYLE, which is unbound in Fortran, Rust and
-        // TypeScript. wxDIRCTRL_3D_INTERNAL is that style's value, is bound in all six bindings, and
-        // is the class's declared default (src/xml/widgets.xml:559). It is the helper's fallback so
-        // it is used only when the node sets neither prop_style nor prop_window_style -- AND-ing it
-        // in unconditionally would emit the same bit twice for a node that already has it.
+        // TypeScript. wxDIRCTRL_3D_INTERNAL is that style's value, is bound in all six bindings,
+        // and is the class's declared default (src/xml/widgets.xml:559). It is the helper's
+        // fallback so it is used only when the node sets neither prop_style nor prop_window_style
+        // -- AND-ing it in unconditionally would emit the same bit twice for a node that already
+        // has it.
         const std::string fallback_style = GetFfiWxConstant(code, "wxDIRCTRL_3D_INTERNAL");
         std::string style = GetFfiFactoryStyle(code, "0");
         if (style == "0")

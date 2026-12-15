@@ -43,8 +43,7 @@ bool TimePickerCtrlGenerator::ConstructionCode(Code& code)
             node->HasValue(prop_style) ? node->as_string(prop_style) : "wxTP_DEFAULT";
 
         const bool needs_datetime = code.is_fortran() || code.is_rust();
-        const std::string date_var =
-            std::string(FfiLocalName(node, code.get_language())) + "_date";
+        const std::string date_var = std::string(FfiLocalName(node, code.get_language())) + "_date";
         if (needs_datetime)
         {
             if (code.is_fortran())

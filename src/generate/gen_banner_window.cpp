@@ -75,8 +75,9 @@ bool BannerWindowGenerator::ConstructionCode(Code& code)
     if (code.is_ffi())
     {
         const Node* node = code.node();
-        const wxue::string direction_name =
-            node->HasValue(prop_direction) ? node->as_string(prop_direction) : wxue::string("wxTOP");
+        const wxue::string direction_name = node->HasValue(prop_direction) ?
+                                                node->as_string(prop_direction) :
+                                                wxue::string("wxTOP");
         const std::string direction = GetFfiWxConstant(code, direction_name);
 
         if (code.is_fortran())

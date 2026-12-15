@@ -239,10 +239,10 @@ void GenFfiGridBagSpacer(Code& code);
 // cannot express these factories.
 enum class FfiCtorKind : std::uint8_t
 {
-    plain_window,     // parent, id, x, y, width, height, style
+    plain_window,    // parent, id, x, y, width, height, style
     labeled_window,  // parent, id, label, x, y, width, height, style
-    item_list,        // parent, id, x, y, width, height, count, items, style
-    rearrange,        // parent, id, x, y, width, height, order, items, style
+    item_list,       // parent, id, x, y, width, height, count, items, style
+    rearrange,       // parent, id, x, y, width, height, order, items, style
 };
 
 // Emits the complete construction statement for a kwxFFI window factory, e.g.
@@ -319,9 +319,9 @@ void GenFfiSetFocus(Code& code);
 // position. wxRadioBox is the labeled factory: a label after the id, then the choice table.
 enum class FfiPickerArgs : std::uint8_t
 {
-    none,                 // parent, id, x, y, width, height, style
-    before_size,          // parent, id, <extra>, x, y, width, height, style
-    after_size,           // parent, id, x, y, width, height, <extra>, style
+    none,                // parent, id, x, y, width, height, style
+    before_size,         // parent, id, <extra>, x, y, width, height, style
+    after_size,          // parent, id, x, y, width, height, <extra>, style
     labeled_after_size,  // parent, id, <label>, x, y, width, height, <extra>, style
 };
 

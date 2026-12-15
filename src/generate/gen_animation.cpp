@@ -220,9 +220,9 @@ bool AnimationGenerator::ConstructionCode(Code& code)
         code.PosSizeFlags();
     }
 
-    // The inactive bitmap and the animation itself are materialized from an image/embedded file, and
-    // every kwxFFI SetInactiveBitmap / SetAnimation takes a wrapper bitmap or animation handle that
-    // no lane can build from a property string. Emitting the bare member call would produce a
+    // The inactive bitmap and the animation itself are materialized from an image/embedded file,
+    // and every kwxFFI SetInactiveBitmap / SetAnimation takes a wrapper bitmap or animation handle
+    // that no lane can build from a property string. Emitting the bare member call would produce a
     // no-argument call the wrapper does not declare, so both are C++/Python/Ruby only.
     if (!code.is_ffi() && code.HasValue(prop_inactive_bitmap))
     {

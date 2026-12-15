@@ -7,8 +7,8 @@
 
 #include <wx/editlbox.h>  // ListBox with editable items
 
-#include "gen_common.h"     // GeneratorLibrary -- Generator classes
 #include "ffi_names.h"      // FfiLocalName
+#include "gen_common.h"     // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"  // Common XRC generating functions
 #include "node.h"           // Node class
 #include "pugixml.hpp"      // xml read/write/create/process

@@ -49,6 +49,30 @@ void GridSizerGenerator::AfterCreation(wxObject* wxobject, wxWindow* /*wxparent*
 
 bool GridSizerGenerator::ConstructionCode(Code& code)
 {
+    if (code.is_ffi())
+    {
+        // Every wrapper declares the four-argument factory -- NewGridSizer(rows, cols, vgap, hgap)
+        // / wx_grid_sizer_create(rows, cols, vgap, hgap) / wxGridSizer(rows, cols, vgap, hgap) --
+        // so rows is always passed. The C++ 3-argument overload (cols, vgap, hgap) has no wrapper
+        // equivalent; a rows==0 node passes 0 and wxWidgets computes the row count.
+        GenFfiSizerCtorHead(code);
+        code.as_string(prop_rows)
+            .Comma()
+            .as_string(prop_cols)
+            .Comma()
+            .as_string(prop_vgap)
+            .Comma()
+            .as_string(prop_hgap);
+        GenFfiSizerCtorTail(code);
+
+        const wxSize min_size = code.node()->as_wxSize(prop_minimum_size);
+        if (min_size.GetX() != -1 || min_size.GetY() != -1)
+        {
+            GenFfiSizerSetMinSize(code, min_size);
+        }
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass();
     if (code.node()->as_int(prop_rows) != 0)
     {
@@ -71,6 +95,16 @@ bool GridSizerGenerator::ConstructionCode(Code& code)
 
 bool GridSizerGenerator::AfterChildrenCode(Code& code)
 {
+    if (code.is_ffi())
+    {
+        if (code.IsTrue(prop_hide_children))
+        {
+            GenFfiSizerShowItems(code, false);
+        }
+        GenFfiSizerAttachToParent(code);
+        return true;
+    }
+
     if (code.IsTrue(prop_hide_children))
     {
         code.NodeName().Function("ShowItems(").False().EndFunction();

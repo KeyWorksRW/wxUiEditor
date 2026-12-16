@@ -22,4 +22,11 @@ public:
 
     // wxButton → Button (LuaJIT uses module-qualified: wx.Frame)
     [[nodiscard]] std::string MapClassName(std::string_view wx_class_name) override;
+
+    // LuaJIT: wxFrame -> wxFrame, wx_classes.wxFrame.Create(...), and `receiver:Method(...)`
+    // (kwxLuaJIT/wx/wxframe_gen.lua:22, :79).
+    [[nodiscard]] std::string ClassTypeName(std::string_view wx_class) override;
+    [[nodiscard]] std::string ConstructorName(std::string_view wx_class) override;
+    [[nodiscard]] std::string MethodCall(std::string_view receiver,
+                                         std::string_view method) override;
 };

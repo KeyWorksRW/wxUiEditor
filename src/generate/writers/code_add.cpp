@@ -4,7 +4,7 @@
 // Copyright: Copyright (c) 2022-2025 KeyWorks Software (Ralph Walden)
 // License:   Apache License -- see ../../LICENSE
 /////////////////////////////////////////////////////////////////////////////
-// CR: [06-29-2026]
+// CR: [12-11-2026]
 
 #include <frozen/map.h>
 #include <frozen/set.h>
@@ -168,14 +168,32 @@ void Code::AddFunctionWithOperatorJulia(wxue::string_view text)
 
 void Code::AddFunctionWithOperatorLua(wxue::string_view text)
 {
-    // LuaJIT uses : operator with snake_case: button:set_label(...)
-    *this << ':' << ConvertToSnakeCase(text);
+    // LuaJIT calls a module-table member with the colon operator: `frame:SetTitle(text)`
+    // (wxframe_gen.lua:79). Every one of the wrapper's 14,000-odd members is spelled in
+    // PascalCase, so the text is emitted unchanged — the project's function_case setting cannot
+    // be honored here because no snake_case member exists to call.
+    *this << ':' << text;
 }
 
 void Code::AddFunctionWithOperatorTypeScript(wxue::string_view text)
 {
     // TypeScript uses .PascalCase method calls: button.SetLabel(...)
     *this << '.' << text;
+}
+
+void Code::AddFunctionWithOperatorRust(wxue::string_view text)
+{
+    // kwxRust methods are inherent snake_case members invoked with '.' (frame.rs:107
+    // `pub fn set_title`), so `button.SetLabel(` becomes `button.set_label(`. The caller's text
+    // carries the trailing '(' (or the whole `Name(args)` tail), which ConvertToSnakeCase() would
+    // drop, so only the identifier is converted and the remainder is appended unchanged.
+    const size_t paren_pos = text.find('(');
+    const wxue::string_view method = paren_pos == wxue::npos ? text : text.substr(0, paren_pos);
+    *this << '.' << ConvertToSnakeCase(method);
+    if (paren_pos != wxue::npos)
+    {
+        *this << text.substr(paren_pos);
+    }
 }
 
 Code& Code::Add(wxue::string_view text)
@@ -241,14 +259,20 @@ Code& Code::Add(wxue::string_view text)
 [[nodiscard]] bool Code::AddRubyConstant(wxue::string_view text)
 {
     // Handle Ruby-specific constant mappings
-    static constexpr frozen::map<std::string_view, std::string_view, 6> ruby_constant_map =
+    //
+    // A wx constant whose C++ spelling is mixed-case (wxDefaultSize) has no such member in
+    // wxRuby3 -- it is only defined under its upper-snake-case name -- so every one of them needs
+    // an entry here. wxRuby3 defines DIR_DIALOG_DEFAULT_FOLDER_STR on Wx (dir_dialog.rb:29), and
+    // Wx::DirDialogDefaultFolderStr raises NameError through Wx.const_missing.
+    static constexpr frozen::map<std::string_view, std::string_view, 7> ruby_constant_map =
         frozen::make_map<std::string_view, std::string_view>(
             { { "wxEmptyString", "''" },
               { "wxDefaultCoord", "Wx::DEFAULT_COORD" },
               { "wxDefaultSize", "Wx::DEFAULT_SIZE" },
               { "wxDefaultPosition", "Wx::DEFAULT_POSITION" },
               { "wxNullBitmap", "Wx::NULL_BITMAP" },
-              { "wxNullAnimation", "Wx::NULL_ANIMATION" } });
+              { "wxNullAnimation", "Wx::NULL_ANIMATION" },
+              { "wxDirDialogDefaultFolderStr", "Wx::DIR_DIALOG_DEFAULT_FOLDER_STR" } });
 
     if (const auto* iter = ruby_constant_map.find(text); iter != ruby_constant_map.end())
     {
@@ -261,6 +285,10 @@ Code& Code::Add(wxue::string_view text)
 // Helper method: Handle combined values separated by pipes (|)
 Code& Code::AddCombinedValues(wxue::string_view text)
 {
+    // Lua has no bitwise-or operator, so a mask is the sum of its constants (`wx.EXPAND + wx.ALL`).
+    // This is the shared path every `code.Add("wxA|wxB")` goes through, so the join must agree with
+    // GenLuaJITFlagExpression() and with Code::Style(), which both use '+' for LuaJIT.
+    const std::string_view separator = is_luajit() ? " + " : "|";
     bool initial_combined_value_set = false;
     const wxue::ViewVector multistr(text, "|", wxue::TRIM::both);
     for (auto& iter: multistr)
@@ -271,7 +299,7 @@ Code& Code::AddCombinedValues(wxue::string_view text)
         }
         if (initial_combined_value_set)
         {
-            *this += '|';
+            *this += separator;
         }
         if (iter.is_sameprefix("wx") && !is_cpp())
         {
@@ -286,6 +314,12 @@ Code& Code::AddCombinedValues(wxue::string_view text)
             {
                 CheckLineLength(m_language_wxPrefix.size() + iter.size() - 2);
                 *this << m_language_wxPrefix << iter.substr(2);
+                if (is_julia())
+                {
+                    // Every kwxJulia constant is a zero-argument function in the KwxFFI
+                    // submodule, so each piece of a combined value is called.
+                    *this += "()";
+                }
             }
         }
         else
@@ -313,6 +347,12 @@ Code& Code::AddWxPrefixedConstant(wxue::string_view text)
     }
     CheckLineLength(m_language_wxPrefix.size() + text.size() - 2);
     *this << m_language_wxPrefix << text.substr(2);
+    if (is_julia())
+    {
+        // Every kwxJulia constant is a zero-argument function in the KwxFFI submodule
+        // (constants_gen.jl: `ID_ANY() = ...`), so the member is called, not referenced.
+        *this += "()";
+    }
     return *this;
 }
 
@@ -333,6 +373,14 @@ Code& Code::AddComment(std::string_view comment, bool force)
 Code& Code::AddAuto()
 {
     ASSERT(m_traits);
+    // LuaJIT has no module-level member mechanism: a generated form is one chunk whose only export
+    // is `M`, so every wrapper the form constructs is a local. A global would leak into the shared
+    // `_G` and collide with the same-named control of another generated form loaded beside it.
+    if (is_luajit() && !m_traits->local_var_keyword.empty())
+    {
+        *this += m_traits->local_var_keyword;
+        return *this;
+    }
     if (is_local_var() && !m_traits->local_var_keyword.empty())
     {
         *this += m_traits->local_var_keyword;

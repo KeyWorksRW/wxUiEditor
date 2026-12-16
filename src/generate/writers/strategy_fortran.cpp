@@ -26,6 +26,28 @@ std::string FortranStrategy::MapClassName(std::string_view wx_class_name)
     return result;
 }
 
+// Fortran wrapper types are `<lower_snake>_t` (kwxFortran/wx/wx_frame.f90:204 `type(wxframe_t)`),
+// constructors are `<snake class>_create` (:204 `wx_frame_create`), and a method takes `self` as
+// its first argument (:136 `wx_frame_set_title(self, text)`).
+std::string FortranStrategy::ClassTypeName(std::string_view wx_class)
+{
+    return LanguageStrategy::ClassTypeName(wx_class);
+}
+
+std::string FortranStrategy::ConstructorName(std::string_view wx_class)
+{
+    return LanguageStrategy::ConstructorName(wx_class);
+}
+
+std::string FortranStrategy::MethodCall(std::string_view receiver, std::string_view method)
+{
+    std::string call(method);
+    call += '(';
+    call += receiver;
+    call += ", ";
+    return call;
+}
+
 void FortranStrategy::EmitPlatformBegin(Code& code, std::string_view platforms,
                                         std::string_view conditional)
 {

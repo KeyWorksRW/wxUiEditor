@@ -198,6 +198,9 @@ MainFrame::MainFrame() :
     m_FileHistory.UseMenu(m_submenu_recent);
     m_FileHistory.AddFilesToMenu();
 
+    // Don't leave the config path at the FileHistory location for the code that follows.
+    config->SetPath("/");
+
 #if defined(INTERNAL_TESTING)
     CreateTestingMenuItems(this);
 
@@ -649,6 +652,13 @@ void MainFrame::CreateSplitters()
     }
 
     m_MainSplitter->SplitVertically(m_nav_panel, m_panel_right);
+
+    // wxPersistenceManager::GetKey() returns a relative key that wxConfig resolves against the
+    // current config path, so both splitter restores must run with the path at the config root.
+    wxConfigBase* config = wxConfig::Get();
+    const wxString saved_config_path = config->GetPath();
+    config->SetPath("/");
+
     m_MainSplitter->SetName("Navigation");
     wxPersistenceManager::Get().RegisterAndRestore(m_MainSplitter);
 
@@ -665,6 +675,8 @@ void MainFrame::CreateSplitters()
 
     m_SecondarySplitter->SetName("Properties");
     wxPersistenceManager::Get().RegisterAndRestore(m_SecondarySplitter);
+
+    config->SetPath(saved_config_path);
 
     // UpdateStatusWidths();
     m_MainSashPosition = m_MainSplitter->GetSashPosition();

@@ -23,4 +23,11 @@ public:
 
     // wxButton → wx_Button (Fortran uses wx_ prefix as part of the type name)
     [[nodiscard]] std::string MapClassName(std::string_view wx_class_name) override;
+
+    // Fortran: wxFrame -> wxframe_t, wx_frame_create(...), wx_frame_set_title(self, ...)
+    // (kwxFortran/wx/wx_frame.f90:204, :136).
+    [[nodiscard]] std::string ClassTypeName(std::string_view wx_class) override;
+    [[nodiscard]] std::string ConstructorName(std::string_view wx_class) override;
+    [[nodiscard]] std::string MethodCall(std::string_view receiver,
+                                         std::string_view method) override;
 };

@@ -12,6 +12,7 @@
 #include <wx/textctrl.h>  // wxTextAttr and wxTextCtrlBase class - the interface of wxTextCtrl
 
 #include "code.h"           // Code -- Helper class for generating code
+#include "ffi_names.h"      // GetFortranParentRef / GetTypeScriptParentRef and friends
 #include "gen_common.h"     // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"  // Common XRC generating functions
 #include "mainframe.h"      // MainFrame -- Main window frame
@@ -103,109 +104,105 @@ bool TextCtrlGenerator::OnPropertyChange(wxObject* widget, [[maybe_unused]] Node
     return false;
 }
 
-// Returns the expression for the parent window of a kwxFFI factory call. TypeScript children live
-// inside a generated class, so the form is reached through the class's form field.
-static std::string GetTypeScriptParentRef(Node* node)
+bool TextCtrlGenerator::ConstructionCode(Code& code)
 {
-    Node* parent = node->get_Parent();
-    std::string parent_ref = "this.";
-    if (parent->is_Form())
+    // The six kwxFFI lanes construct through per-language factories, never the C++ `new` form.
+    // Every call below is the declared signature of that binding: wx_text_ctrl_create
+    // (wx_text_ctrl.f90:324), wxTextCtrl (wxtextctrl_gen.jl:3), wxTextCtrl.Create
+    // (wxtextctrl_gen.lua:27), wx.NewTextCtrl (textctrl_gen.go:140), TextCtrl::new
+    // (text_ctrl.rs:174), createWxTextCtrl (wxTextCtrl_gen.ts:418).
+    if (code.is_fortran())
     {
-        if (parent->is_Gen(gen_wxWizard))
+        // textCtrl = wx_text_ctrl_create(form_window, wxID_ANY(), "", -1, -1, -1, -1,
+        //     int(0, kind=c_long))
+        // The wrapper's style dummy is integer(c_long) (wx_text_ctrl.f90:332), so the style is
+        // emitted with the explicit kind conversion.
+        code.NodeName().Str(" = wx_text_ctrl_create(").Str(GetFortranParentRef(code.node()));
+        code.Comma().Str(GetFortranIdExpression(code.node()));
+        code.Comma().QuotedString(prop_value);
+        GenFortranWindowPosSizeStyleArgs(code, "0", true);
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_julia())
+    {
+        // textCtrl = wxTextCtrl(dialog, KwxFFI.ID_ANY(), "", -1, -1, -1, -1, 0) -- the factory
+        // takes the parent wrapper, not its pointer (wxtextctrl_gen.jl:3).
+        code.AddAuto().NodeName().Str(" = wxTextCtrl(").Str(GetJuliaParentRef(code.node())).Comma();
+        code.Str(GetJuliaIdExpression(code.node())).Comma().QuotedString(prop_value);
+        GenJuliaWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_luajit())
+    {
+        // local textCtrl = wx_classes.wxTextCtrl.Create(dialog, wx.ID_ANY, "", -1, -1, -1, -1, 0)
+        // The kwxLuaJIT factory is a table member, not a `wx.TextCtrl` class
+        // (wxtextctrl_gen.lua:27).
+        code.AddAuto()
+            .NodeName()
+            .Str(" = wx_classes.wxTextCtrl.Create(")
+            .Str(GetLuaJITParentRef(code.node()))
+            .Comma();
+        code.Str(GetLuaJITIdExpression(code.node())).Comma().QuotedString(prop_value);
+        GenLuaJITWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_go())
+    {
+        // textCtrl := wx.NewTextCtrl(state.dialog.Ptr(), wx.ID_ANY, "", -1, -1, -1, -1, 0)
+        code.NodeName()
+            .Str(" := ")
+            .Str(GetGoFactoryName("wxTextCtrl"))
+            .Str("(")
+            .Str(GetGoParentRef(code.node()));
+        GenGoWindowIdArg(code);
+        code.Comma().QuotedString(prop_value);
+        GenGoWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_rust())
+    {
+        // let text_ctrl = TextCtrl::new(&dialog, ""); -- the wrapper's short constructor takes
+        // the parent and the text only (text_ctrl.rs:174); id/size/style are not part of it.
+        code.Str("let ").NodeName();
+        code.Str(" = ").Str(GetRustFactoryName("wxTextCtrl")).Str("::new(");
+        code.Str(GetRustParentRef(code.node())).Comma().QuotedString(prop_value);
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_typescript())
+    {
+        // const textCtrl = createWxTextCtrl(dialog.ptr, ID_ANY, "", -1, -1, -1, -1, BigInt(0))!
+        // -- the factory declares `text: string | Pointer` and a `bigint` style and returns a
+        // nullable wrapper (wxTextCtrl_gen.ts:418), so the plain literal is passed and the result
+        // is asserted non-null. The declaration binds a local: the form body is a free function,
+        // so there is no `this` for a class field to attach to.
+        code.Str("const ").NodeName();
+        code.Str(" = ")
+            .Str(GetTypeScriptFactoryName("wxTextCtrl"))
+            .Str("(")
+            .Str(GetTypeScriptParentRef(code.node()))
+            .Str(", ");
+        if (code.HasValue(prop_id))
         {
-            parent_ref += "wizard";
-        }
-        else if (parent->is_Gen(gen_wxDialog) || parent->is_Gen(gen_wxPropertySheetDialog))
-        {
-            parent_ref += "dialog";
+            code.Add(prop_id);
         }
         else
         {
-            // wxFrame and the popup windows are all held in the class's "frame" field.
-            parent_ref += "frame";
+            code.Add("wxID_ANY");
         }
-    }
-    else
-    {
-        parent_ref += parent->get_NodeName(GenLang::typescript);
-    }
-    return parent_ref + ".ptr";
-}
-
-// kwxFFI constructs through factory functions: the text is a wxString pointer, the position and
-// size are four separate integers, and the style is a BigInt. The factory returns a nullable
-// wrapper, so the result is asserted non-null with '!'.
-static bool ConstructionCodeTypeScript(Code& code)
-{
-    const std::string node_name(code.node()->get_NodeName(GenLang::typescript));
-    const std::string value_var = node_name + "Str";
-    const std::string parent_ref = GetTypeScriptParentRef(code.node());
-    const std::string stmt_end(code.get_traits().stmt_end);
-
-    code.Str("const ").Str(value_var).Str(" = createWxString(");
-    code.QuotedString(prop_value);
-    code.Str(")").Str(stmt_end).Eol();
-
-    // The assignment is deliberately kept on a single line, so line breaking is disabled while
-    // it is assembled.
-    code.EnableAutoLineBreak(false);
-    code.Str("this.").Str(node_name).Str(" = createWxTextCtrl(").Str(parent_ref).Comma();
-    if (code.HasValue(prop_id))
-    {
-        code.Add(prop_id);
-    }
-    else
-    {
-        code.Add("wxID_ANY");
-    }
-    code.Comma().Str(value_var).Str(".ptr").Comma();
-
-    const wxPoint position = code.node()->as_wxPoint(prop_pos);
-    if (position == wxDefaultPosition)
-    {
-        code.Str("-1").Comma().Str("-1");
-    }
-    else
-    {
-        code.itoa(position.x).Comma().itoa(position.y);
-    }
-    code.Comma();
-
-    const wxSize size = code.node()->as_wxSize(prop_size);
-    if (size == wxDefaultSize)
-    {
-        code.Str("-1").Comma().Str("-1");
-    }
-    else
-    {
-        code.itoa(size.x).Comma().itoa(size.y);
-    }
-    code.Comma();
-
-    if (code.HasValue(prop_style) || code.HasValue(prop_window_style))
-    {
-        code.Str("BigInt(");
-        code.Style();
-        code.Str(")");
-    }
-    else
-    {
-        code.Str("0n");
-    }
-    code.Str(")!").Str(stmt_end);
-    code.EnableAutoLineBreak(true);
-
-    code.Eol();
-    code.Str(value_var).Str(".Delete()").Str(stmt_end);
-
-    return true;
-}
-
-bool TextCtrlGenerator::ConstructionCode(Code& code)
-{
-    if (code.is_typescript())
-    {
-        return ConstructionCodeTypeScript(code);
+        code.Str(", ").QuotedString(prop_value);
+        GenTypeScriptWindowPosSizeStyleArgs(code, "0", true);
+        code.Str(")!").Str(code.get_traits().stmt_end);
+        return true;
     }
 
     code.AddAuto().NodeName().CreateClass();
@@ -219,11 +216,50 @@ bool TextCtrlGenerator::SettingsCode(Code& code)
 {
     if (code.HasValue(prop_hint))
     {
-        code.Eol(eol_if_needed)
-            .NodeName()
-            .Function("SetHint(")
-            .QuotedString(prop_hint)
-            .EndFunction();
+        if (code.is_julia())
+        {
+            // set_hint(textCtrl, "...") -- kwxJulia has no operator form: the member is a free
+            // function taking the receiver first, and it returns Bool so it carries no `!`
+            // (wxtextctrl_gen.jl:257). The generic NodeName().Function("SetHint(") path would
+            // concatenate the two names (textCtrlset_hint) and omit the receiver.
+            code.Eol(eol_if_needed)
+                .Str("set_hint(")
+                .NodeName()
+                .Comma()
+                .QuotedString(prop_hint)
+                .EndFunction();
+        }
+        else if (code.is_fortran())
+        {
+            // wx_text_ctrl_set_hint is a function returning a logical (wx_text_ctrl.f90:648) and
+            // Fortran cannot discard a function result, so the generic `NodeName().Function()`
+            // path emits the non-existent subroutine `textCtrl_set_hint(...)`. The shared Fortran
+            // collector declares `ignored_result` only for the font and rich-text paths and this
+            // file may not touch it, so the result is captured by a local scoped to a BLOCK
+            // construct (F2008, already used by the compiled samples: font.f90:1827).
+            code.Eol(eol_if_needed)
+                .Str("block")
+                .Eol()
+                .Tab()
+                .Str("logical :: hint_ok")
+                .Eol()
+                .Tab()
+                .Str("hint_ok = wx_text_ctrl_set_hint(")
+                .NodeName()
+                .Comma()
+                .QuotedString(prop_hint)
+                .Str(")")
+                .Eol()
+                .Str("end block");
+        }
+        else
+        {
+            code.Eol(eol_if_needed)
+                .NodeName()
+                .Function("SetHint(")
+                .QuotedString(prop_hint)
+                .EndFunction();
+        }
     }
 
     if (code.IsTrue(prop_focus))
@@ -232,14 +268,60 @@ bool TextCtrlGenerator::SettingsCode(Code& code)
         // wxDialog and wxFrame will set the focus to this control after all controls are created.
         if (!form->is_Gen(gen_wxDialog) && !form->is_Type(type_frame_form))
         {
-            code.Eol(eol_if_needed).NodeName().Function("SetFocus(").EndFunction();
+            if (code.is_julia())
+            {
+                // set_focus!(textCtrl) -- receiver first, void so the `!` stays
+                // (wxwindow_gen.jl:1555).
+                code.Eol(eol_if_needed).Str("set_focus!(").NodeName().EndFunction();
+            }
+            else if (code.is_fortran())
+            {
+                // call wx_window_set_focus(textCtrl) -- a subroutine owned by wxWindow that takes
+                // the receiver (wx_window.f90:2252). The generic NodeName().Function() path emits
+                // the non-existent `textCtrl_set_focus(...)`.
+                code.Eol(eol_if_needed).Str("call wx_window_set_focus(").NodeName().EndFunction();
+            }
+            else
+            {
+                code.Eol(eol_if_needed).NodeName().Function("SetFocus(").EndFunction();
+            }
         }
     }
 
     if (code.IsTrue(prop_maxlength))
     {
         code.Eol(eol_if_needed);
-        if (code.PropContains(prop_style, "wxTE_MULTILINE"))
+        if (code.is_fortran())
+        {
+            // call wx_text_ctrl_set_max_length(textCtrl, int(<len>, kind=c_long)) -- a subroutine
+            // taking the receiver first, with a c_long dummy (wx_text_ctrl.f90:528).
+            code.Str("call wx_text_ctrl_set_max_length(").NodeName().Comma();
+            code.Str("int(").as_string(prop_maxlength).Str(", kind=c_long)");
+            code.EndFunction().Eol();
+        }
+        else if (code.is_julia())
+        {
+            // set_max_length!(textCtrl, <len>) -- receiver first, void so the `!` stays
+            // (wxtextctrl_gen.jl:245).
+            code.Str("set_max_length!(")
+                .NodeName()
+                .Comma()
+                .as_string(prop_maxlength)
+                .EndFunction()
+                .Eol();
+        }
+        else if (code.is_typescript())
+        {
+            // SetMaxLength(len: bigint) -- wxTextCtrl_gen.ts:284. The property is a plain number,
+            // so it is wrapped the way the factory's bigint style argument is.
+            code.NodeName()
+                .Str(".SetMaxLength(BigInt(")
+                .as_string(prop_maxlength)
+                .Str("))")
+                .Str(code.get_traits().stmt_end)
+                .Eol();
+        }
+        else if (code.PropContains(prop_style, "wxTE_MULTILINE"))
         {
             if (code.is_cpp())
             {

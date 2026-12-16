@@ -10,6 +10,9 @@
 #include <wx/propgrid/manager.h>   // wxPropertyGridManager
 #include <wx/propgrid/propgrid.h>  // wxPropertyGrid
 
+#include <algorithm>  // std::ranges::find
+#include <array>      // std::to_array
+
 #include <frozen/set.h>
 
 #include "base_generator.h"
@@ -952,6 +955,83 @@ int BaseGenerator::GetRequiredVersion(Node* node)
     return minRequiredVer;
 }
 
+// Properties the framework emits for every node in every language: identifiers and file
+// destinations (which are not settings expressed in code), the generated-file options, the
+// platform/conditional wrappers, the sizer-item placement emitted by BaseCodeGenerator::
+// GenParentSizer(), and the window/validator settings emitted by Code::GenWindowSettings() and
+// GenValidatorSettings(). isLanguagePropSupported() reports only the properties a generator
+// itself would have had to express, so this list never hides a class-specific drop.
+static constexpr auto ffi_framework_props = std::to_array<GenEnum::PropName>({
+    prop_var_name,
+    prop_class_name,
+    prop_class_access,
+    prop_namespace,
+    prop_folder_namespace,
+    prop_base_file,
+    prop_derived_file,
+    prop_derived_class_name,
+    prop_use_derived_class,
+    prop_no_closing_brace,
+    prop_xrc_file,
+    prop_python_xrc_file,
+    prop_const_values,
+    prop_header_preamble,
+    prop_local_hdr_includes,
+    prop_system_hdr_includes,
+    prop_inserted_hdr_code,
+    prop_additional_inheritance,
+    prop_class_methods,
+    prop_protected_class_methods,
+    prop_class_members,
+    prop_private_members,
+    prop_python_insert,
+    prop_ruby_insert,
+    prop_fortran_insert,
+    prop_go_insert,
+    prop_julia_insert,
+    prop_typescript_insert,
+    prop_rust_insert,
+    prop_python_import_list,
+    prop_relative_require_list,
+    prop_python_inherit_name,
+    prop_ruby_inherit_name,
+    prop_platforms,
+    prop_conditional,
+    prop_cpp_conditional,
+    prop_python_conditional,
+    prop_disable_language,
+    prop_field_index,
+    // Sizer-item placement, emitted by GenParentSizer()/GenSizerFlags() for every language.
+    prop_proportion,
+    prop_flags,
+    prop_alignment,
+    prop_borders,
+    prop_border_size,
+    // Code::GenWindowSettings() / GenValidatorSettings(), called for every node.
+    prop_window_extra_style,
+    prop_disabled,
+    prop_hidden,
+    prop_minimum_size,
+    prop_maximum_size,
+    prop_variant,
+    prop_tooltip,
+    prop_context_help,
+    prop_font,
+    prop_foreground_colour,
+    prop_background_colour,
+    prop_validator_variable,
+    prop_validator_data_type,
+    // Passed by CreateClass()/PosSizeFlags() for every constructed widget.
+    prop_id,
+    prop_pos,
+    prop_size,
+    prop_style,
+    prop_window_style,
+    prop_window_name,
+    // Read by GenConstruction() when attaching a sizer to its form.
+    prop_set_sizer_and_fit,
+});
+
 std::optional<wxue::string> BaseGenerator::isLanguagePropSupported(Node* node, GenLang language,
                                                                    GenEnum::PropName prop)
 {
@@ -965,6 +1045,40 @@ std::optional<wxue::string> BaseGenerator::isLanguagePropSupported(Node* node, G
                 return "persist is not supported in XRC";
             default:
                 return {};
+        }
+    }
+
+    // kwxFFI gate: a generator that declares the properties its code expresses reports every
+    // other property that carries a value, so a setting the six kwx languages cannot express is
+    // never dropped silently. An empty GetFfiHandledProps() declares nothing, so generators that
+    // have not yet been audited stay quiet rather than claiming a false capability.
+    if (language == GenLang::fortran || language == GenLang::go || language == GenLang::julia ||
+        language == GenLang::luajit || language == GenLang::rust || language == GenLang::typescript)
+    {
+        const std::span<const GenEnum::PropName> handled = GetFfiHandledProps();
+        if (!handled.empty())
+        {
+            const NodeProperty* node_prop = node->get_PropPtr(prop);
+            if (node_prop == nullptr || node_prop->isDefaultValue())
+            {
+                return {};
+            }
+            // Output destinations (a .go/.rs filename) and paths are not settings expressed in
+            // generated code, so "not emitted" would be a nonsensical report for them.
+            if (node_prop->type() == type_file || node_prop->type() == type_path)
+            {
+                return {};
+            }
+            if (std::ranges::find(handled, prop) != handled.end() ||
+                std::ranges::find(ffi_framework_props, prop) != ffi_framework_props.end())
+            {
+                return {};
+            }
+
+            wxue::string message;
+            message << node_prop->get_DeclName() << " is not emitted for "
+                    << GenLangToString(language);
+            return message;
         }
     }
 

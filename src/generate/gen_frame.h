@@ -19,6 +19,7 @@ public:
     bool AfterChildrenCode(Code& code) override;
     bool HeaderCode(Code& code) override;
     bool BaseClassNameCode(Code& code) override;
+    auto GetFfiHandledProps() const -> std::span<const GenEnum::PropName> override;
 
     bool AllowPropertyChange(wxPropertyGridEvent* event, NodeProperty* prop, Node* node) override;
 

@@ -57,6 +57,16 @@ wxObject* CheckListBoxGenerator::CreateMockup(Node* node, wxObject* parent)
 
 bool CheckListBoxGenerator::ConstructionCode(Code& code)
 {
+    // Every kwxFFI check-listbox factory takes the full positional list (parent, id, x, y, w, h,
+    // count, items, style); the wrapper factories declare no default arguments.
+    if (code.is_ffi())
+    {
+        const std::string list_type = code.node()->as_string(prop_type);
+        GenFfiWindowCtor(code, "wxCheckListBox", FfiCtorKind::item_list,
+                         list_type == "wxLB_SINGLE" ? "0" : list_type);
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass();
     code.ValidParentName().Comma().as_string(prop_id);
     auto params_needed = code.WhatParamsNeeded();
@@ -90,7 +100,7 @@ bool CheckListBoxGenerator::SettingsCode(Code& code)
     {
         auto* form = code.node()->get_Form();
         // wxDialog and wxFrame will set the focus to this control after all controls are created.
-        if (!form->is_Gen(gen_wxDialog) && !form->is_Type(type_frame_form))
+        if (!form->is_Gen(gen_wxDialog) && !form->is_Type(type_frame_form) && !code.is_ffi())
         {
             code.Eol(eol_if_empty).NodeName().Function("SetFocus(").EndFunction();
         }
@@ -99,6 +109,125 @@ bool CheckListBoxGenerator::SettingsCode(Code& code)
     {
         Node* node = code.node();
         auto contents = node->as_checklist_items(prop_contents);
+
+        if (code.is_ffi())
+        {
+            // Every item is appended in order, so the position of each item is its index. That
+            // lets the check be spelled with a literal and avoids depending on Append's return
+            // value, which the wrappers do not agree on (kwxGO and kwxRust return the index,
+            // kwxLuaJIT and kwxTypeScript return void, kwxFortran returns integer(c_int) only
+            // through wx_check_list_box_append).
+            int position = 0;
+            for (const auto& iter: contents)
+            {
+                code.Eol(eol_if_empty);
+                // kwxFortran's wx_check_list_box_append returns integer(c_int) (a result Fortran
+                // cannot discard), but wx_check_list_box_append_string is a plain subroutine
+                // (wx_check_list_box.f90:129 vs :263), so the discarded-result append uses it.
+                GenFfiCall(code,
+                           { "wxCheckListBox",
+                             code.is_fortran() ? "AppendString" : "Append",
+                             "append",
+                             {} },
+                           [&](Code& call)
+                           {
+                               call.QuotedString(iter.label);
+                           });
+                if (iter.checked == "1")
+                {
+                    code.Eol();
+                    GenFfiCall(code,
+                               { "wxCheckListBox", "Check", "check!",
+                                 code.is_fortran() ? ", .true." : ", true" },
+                               [&](Code& call)
+                               {
+                                   call.itoa(position);
+                               });
+                }
+                ++position;
+            }
+
+            if (code.HasValue(prop_selection_string))
+            {
+                code.Eol(eol_if_empty);
+                if (code.is_rust())
+                {
+                    // kwxRust's CheckListBox declares the one-argument query overload
+                    // (check_list_box.rs:167).
+                    code.NodeName()
+                        .Str(".set_string_selection(")
+                        .QuotedString(prop_selection_string);
+                    code.Str(")").Str(code.get_traits().stmt_end);
+                }
+                else if (code.is_fortran())
+                {
+                    // wx_check_list_box_set_string_selection returns logical
+                    // (wx_check_list_box.f90:238).
+                    code.Str("ignored_result = wx_check_list_box_set_string_selection(")
+                        .NodeName()
+                        .Comma()
+                        .QuotedString(prop_selection_string)
+                        .Str(")");
+                }
+                else
+                {
+                    // The wrappers declare three different arities. kwxGO's CheckListBox overrides
+                    // the member with a single-argument query returning bool
+                    // (checklistbox_gen.go:126), kwxJulia's is the same shape as a free function
+                    // (wxlistbox_gen.jl:108 via wxCheckListBox), while kwxLuaJIT and kwxTypeScript
+                    // inherit the two-argument SetStringSelection(str, sel) from wxListBox
+                    // (wxlistbox_gen.lua:144, wxListBox_gen.ts:168).
+                    GenFfiCall(code,
+                               { "wxCheckListBox", "SetStringSelection", "set_string_selection",
+                                 (code.is_go() || code.is_julia()) ? "" : ", true" },
+                               [&](Code& call)
+                               {
+                                   call.QuotedString(prop_selection_string);
+                               });
+                }
+            }
+            else
+            {
+                int sel = node->as_int(prop_selection_int);
+                if (sel > -1 && sel < (to_int) contents.size())
+                {
+                    code.Eol(eol_if_empty);
+                    if (code.is_rust())
+                    {
+                        // Single-argument set_selection(n) (check_list_box.rs:159).
+                        code.NodeName().Str(".set_selection(").as_string(prop_selection_int);
+                        code.Str(")").Str(code.get_traits().stmt_end);
+                    }
+                    else if (code.is_go())
+                    {
+                        // Single-argument SetSelection(n) (checklistbox_gen.go:118).
+                        code.NodeName().Str(".SetSelection(").as_string(prop_selection_int);
+                        code.Str(")").Str(code.get_traits().stmt_end);
+                    }
+                    else if (code.is_fortran())
+                    {
+                        // Subroutine wx_check_list_box_set_selection(self, n)
+                        // (wx_check_list_box.f90:226).
+                        code.Str("call wx_check_list_box_set_selection(").NodeName().Comma();
+                        code.as_string(prop_selection_int).Str(")");
+                    }
+                    else
+                    {
+                        // Inherited two-argument SetSelection(index, sel) in LuaJIT and
+                        // TypeScript; Julia's one-argument set_selection!(obj, n).
+                        GenFfiCall(code,
+                                   { "wxCheckListBox", "SetSelection", "set_selection!",
+                                     code.is_julia() ? "" : ", true" },
+                                   [&](Code& call)
+                                   {
+                                       call.as_string(prop_selection_int);
+                                   });
+                    }
+                }
+            }
+            return true;
+        }
+
         bool checked_item = false;
         for (auto& iter: contents)
         {

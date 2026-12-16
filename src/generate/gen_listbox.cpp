@@ -51,6 +51,21 @@ wxObject* ListBoxGenerator::CreateMockup(Node* node, wxObject* parent)
 
 bool ListBoxGenerator::ConstructionCode(Code& code)
 {
+    // Every kwxFFI listbox factory takes the full positional list (parent, id, x, y, w, h, count,
+    // items, style). The C++ shape `wxListBox(page, id)` names nothing callable in any binding --
+    // the wrapper factories have no default arguments -- so the FFI lanes go through the shared
+    // constructor emitter (gen_common.cpp).
+    if (code.is_ffi())
+    {
+        // prop_type is the list's own selection style; wxLB_SINGLE is the wrapper default and is
+        // spelled as no flags (every compiled sample passes 0 for it), so only a non-default type
+        // contributes to the style argument.
+        const std::string list_type = code.node()->as_string(prop_type);
+        GenFfiWindowCtor(code, "wxListBox", FfiCtorKind::item_list,
+                         list_type == "wxLB_SINGLE" ? "0" : list_type);
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass();
     code.ValidParentName().Comma().as_string(prop_id);
     auto params_needed = code.WhatParamsNeeded();
@@ -84,7 +99,7 @@ bool ListBoxGenerator::SettingsCode(Code& code)
     {
         auto* form = code.node()->get_Form();
         // wxDialog and wxFrame will set the focus to this control after all controls are created.
-        if (!form->is_Gen(gen_wxDialog) && !form->is_Type(type_frame_form))
+        if (!form->is_Gen(gen_wxDialog) && !form->is_Type(type_frame_form) && !code.is_ffi())
         {
             code.Eol(eol_if_empty).NodeName().Function("SetFocus(").EndFunction();
         }
@@ -95,24 +110,104 @@ bool ListBoxGenerator::SettingsCode(Code& code)
         auto array = code.node()->as_ArrayString(prop_contents);
         for (auto& iter: array)
         {
-            code.Eol(eol_if_empty).NodeName().Function("Append(").QuotedString(iter).EndFunction();
+            if (code.is_ffi())
+            {
+                // wxListBox.Append(item) is a subroutine in Fortran and void in every other
+                // binding, so the emitter must not capture a result (wx_list_box.f90:174).
+                code.Eol(eol_if_empty);
+                GenFfiCall(code, { "wxListBox", "Append", "append", {} },
+                           [&](Code& call)
+                           {
+                               call.QuotedString(iter);
+                           });
+            }
+            else
+            {
+                code.Eol(eol_if_empty)
+                    .NodeName()
+                    .Function("Append(")
+                    .QuotedString(iter)
+                    .EndFunction();
+            }
         }
 
         if (code.HasValue(prop_selection_string))
         {
-            code.Eol(eol_if_empty).NodeName().Function("SetStringSelection(");
-            code.QuotedString(prop_selection_string).EndFunction();
+            if (code.is_ffi())
+            {
+                // The wrappers disagree on the arity: kwxGO, kwxLuaJIT, kwxRust and kwxTypeScript
+                // declare SetStringSelection(str, sel) (listbox_gen.go:148, wxlistbox_gen.lua:144,
+                // listbox.rs:188, wxListBox_gen.ts:168), kwxFortran takes
+                // (str, logical sel) and kwxJulia has the one-argument query
+                // `set_string_selection(obj, s)` (wxlistbox_gen.jl:108).
+                std::string_view extra;
+                if (code.is_fortran())
+                {
+                    extra = ", .true.";
+                }
+                else if (code.is_julia())
+                {
+                    extra = {};
+                }
+                else
+                {
+                    extra = ", true";
+                }
+                code.Eol(eol_if_empty);
+                GenFfiCall(code,
+                           { "wxListBox", "SetStringSelection",
+                             code.is_julia() ? "set_string_selection" : "set_string_selection!",
+                             extra },
+                           [&](Code& call)
+                           {
+                               call.QuotedString(prop_selection_string);
+                           });
+            }
+            else
+            {
+                code.Eol(eol_if_empty).NodeName().Function("SetStringSelection(");
+                code.QuotedString(prop_selection_string).EndFunction();
+            }
         }
         else
         {
             int sel = code.IntValue(prop_selection_int);
             if (sel > -1 && sel < (to_int) array.size())
             {
-                code.Eol(eol_if_empty)
-                    .NodeName()
-                    .Function("SetSelection(")
-                    .as_string(prop_selection_int)
-                    .EndFunction();
+                if (code.is_ffi())
+                {
+                    // wxListBox.SetSelection takes an integer in Go (sel int), LuaJIT (the raw
+                    // `select` is passed through to the C int) and Fortran (select integer(c_int)),
+                    // a boolean in Rust/TypeScript, and kwxJulia has the one-argument
+                    // `set_selection!(obj, n)` (wxlistbox_gen.jl:97).
+                    std::string_view extra;
+                    if (code.is_fortran() || code.is_go() || code.is_luajit())
+                    {
+                        extra = ", 1";
+                    }
+                    else if (code.is_julia())
+                    {
+                        extra = {};
+                    }
+                    else
+                    {
+                        extra = ", true";
+                    }
+                    code.Eol(eol_if_empty);
+                    GenFfiCall(code, { "wxListBox", "SetSelection", "set_selection!", extra },
+                               [&](Code& call)
+                               {
+                                   call.as_string(prop_selection_int);
+                               });
+                }
+                else
+                {
+                    code.Eol(eol_if_empty)
+                        .NodeName()
+                        .Function("SetSelection(")
+                        .as_string(prop_selection_int)
+                        .EndFunction();
+                }
             }
         }
     }

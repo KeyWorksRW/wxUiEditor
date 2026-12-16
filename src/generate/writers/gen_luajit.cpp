@@ -15,8 +15,7 @@
 #include "base_generator.h"                   // BaseGenerator -- Base widget generator class
 #include "code.h"                             // Code -- Helper class for generating code
 #include "comment_blocks.h"                   // Shared generated comment blocks
-#include "ffi_emit.h"                         // EmitFfiFormBody, GetFfiFormInfo
-#include "ffi_ui.h"                           // IsFfiUiLanguage
+#include "ffi_names.h"                        // GetLuaJITFormVar
 #include "gen_common.h"                       // Common component functions
 #include "image_gen.h"                        // Functions for generating embedded images
 #include "image_handler.h"                    // ImageHandler class
@@ -81,13 +80,6 @@ void LuaJITCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_type,
         return;
     }
 
-    if (!IsFfiUiLanguage(m_language))
-    {
-        return;
-    }
-
-    const FfiFormInfo info = GetFfiFormInfo(m_form_node, m_language);
-
     LuaBodyWriter body;
     body.SetTabToSpaces(GetLanguageIndentSize(m_language), GetLanguageIndentWithTabs(m_language));
     body.Indent();
@@ -97,10 +89,11 @@ void LuaJITCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_type,
     {
         WriteImageConstruction(body_code);
     }
-    std::string declarations;
-    std::string handlers;
-    std::ignore =
-        EmitFfiFormBody(body_code, &body, m_form_node, info, "frame", declarations, handlers);
+
+    WriteCode* const saved_source = m_source;
+    m_source = &body;
+    GenConstruction(m_form_node);
+    m_source = saved_source;
 
     // The generated module loads the three runtime modules it needs and nothing else:
     //   ffi        LuaJIT's built-in FFI (only for the embedded-bitmap byte view).
@@ -113,12 +106,6 @@ void LuaJITCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_type,
     m_source->writeLine("local wx = require(\"wx\")");
     m_source->writeLine("local wx_classes = require(\"kwxffi_idiomatic_gen\")");
     m_source->writeLine();
-
-    if (!handlers.empty())
-    {
-        m_source->writeLine(handlers);
-        m_source->writeLine();
-    }
 
     m_source->writeLine("local M = {}");
     m_source->writeLine();
@@ -138,19 +125,10 @@ void LuaJITCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_type,
     }
 
     m_source->writeLine();
-    m_source->writeLine("return frame");
+    m_source->writeLine("return " + GetLuaJITFormVar(m_form_node));
     m_source->Unindent();
     m_source->writeLine("end");
     m_source->writeLine();
 
     m_source->ResetIndent();
-
-    if (wxString sourcemap; wxGetEnv("WXUE_FFI_SOURCEMAP", &sourcemap) && !sourcemap.empty())
-    {
-        auto [output_path, has_base_file] = Project.GetOutputPath(m_form_node, m_language);
-        if (has_base_file)
-        {
-            WriteFfiSourceMap(output_path.c_str());
-        }
-    }
 }

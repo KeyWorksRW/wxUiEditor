@@ -32,11 +32,12 @@
 
 #include "cli_ui_guard.h"              // cli_ui::InstallModalGuard
 #include "conformance_kit.h"           // WriteConformanceKit -- generated conformance kit
-#include "ffi_ui.h"                    // FfiUiDescriptor load and role resolution
+#include "ffi_roles.h"                 // GetFfiClassName -- meta name to wx class
 #include "gen_common.h"                // Common component functions
 #include "gen_results.h"               // Code generation file writing functions
 #include "internal/msg_logging.h"      // MsgLogging -- Message logging class
 #include "internal/node_search_dlg.h"  // FindNodeByClassName
+#include "kwx_evidence.h"              // FFI diagnostic counter
 #include "mainframe.h"                 // MainFrame -- Main window frame
 #include "node_creator.h"              // NodeCreator class
 #include "preferences.h"               // Set/Get wxUiEditor preferences
@@ -221,7 +222,7 @@ static void AddRoleUsed(std::vector<std::string>& roles, std::string_view role)
     }
 }
 
-// Derives the role set a node's properties require, per C2 in .private/kwxPlan.md.
+// Derives the role set a node's properties require.
 static std::vector<std::string> GetRolesUsed(Node* node)
 {
     std::vector<std::string> roles;
@@ -285,7 +286,7 @@ static std::vector<std::string> GetRolesUsed(Node* node)
 }
 
 // Returns true when the node's generator constructs a wx class of its own inside the form, so the
-// FFI emitters must resolve a descriptor class and a role set for it.
+// FFI emitters must resolve a role set for it.
 //
 // Excluded are pseudo nodes that only describe a parent's properties (sizeritem, spacer, toolbar
 // tools, ribbon buttons, data view columns, property grid items, timers) and the project
@@ -373,8 +374,7 @@ static void CollectForms(Node* parent, std::vector<Node*>& forms)
 }
 
 // The inventory name of `node` for `--dump_ui_ir`. A meta name (`separator`, `submenu`) is not a
-// class any kwx descriptor can resolve, so it is translated to the class that performs the
-// operation.
+// class any wrapper can resolve, so it is translated to the class that performs the operation.
 static std::string_view GetNodeClass(Node* node)
 {
     std::string_view class_name = node->get_DeclName();
@@ -385,7 +385,7 @@ static std::string_view GetNodeClass(Node* node)
     return GetFfiClassName(class_name);
 }
 
-// Writes the schema-1 language-neutral IR described by C2 in .private/kwxPlan.md.
+// Writes the schema-1 language-neutral IR.
 static bool WriteUiIr(const wxString& output_path)
 {
     Node* project_node = Project.get_ProjectNode();
@@ -655,11 +655,12 @@ int App::OnRun()
     parser.AddLongSwitch("gen_coverage", "generate all language types for test coverage",
                          wxCMD_LINE_HIDDEN);
 
-    // Writes the language-neutral UI IR consumed by `kwxgen check-ui`, then exits.
+    // Writes the language-neutral UI IR (--dump_ui_ir), then exits.
     parser.AddLongOption("dump_ui_ir", "write the project's UI IR and exit", wxCMD_LINE_VAL_STRING,
                          wxCMD_LINE_HIDDEN);
 
-    // Writes the full pair-level capability matrix (.private/kwxSupported.md), then exits.
+    // Writes the full pair-level capability matrix to the path given on the command line, then
+    // exits.
     parser.AddLongOption("gen_supported", "write the full kwx supported matrix and exit",
                          wxCMD_LINE_VAL_STRING, wxCMD_LINE_HIDDEN);
 
@@ -744,7 +745,7 @@ int App::OnRun()
         return wxApp::OnRun();
     }
 
-    // --dump_ui_ir: write the language-neutral UI IR consumed by `kwxgen check-ui`, then exit.
+    // --dump_ui_ir: write the language-neutral UI IR, then exit.
     if (wxString ir_output; parser.Found("dump_ui_ir", &ir_output))
     {
         Project.set_UiAllowed(false);
@@ -767,8 +768,9 @@ int App::OnRun()
         return WriteUiIr(ir_output) ? 0 : 1;
     }
 
-    // --gen_supported: write the pair-level capability matrix, then exit. It joins the generator
-    // library against the six descriptors and coverage.json, so no project is loaded.
+    // --gen_supported: write the pair-level capability matrix, then exit. It joins the compiled
+    // generator declarations against the six binding-surface manifests under
+    // C:/rwCode/rwKeyCode/.ttd, so no project is loaded and no descriptor directory is required.
     if (wxString supported_path; parser.Found("gen_supported", &supported_path))
     {
         Project.set_UiAllowed(false);
@@ -1305,13 +1307,6 @@ size_t App::GenerateAllLanguages(size_t generate_type, bool test_only, GenResult
     {
         if (generate_type & std::to_underlying(language))
         {
-            // The FFI writers consume the kwxgen descriptor; load it once here so a missing or
-            // stale descriptor is reported before any FFI file is written.
-            if (IsFfiUiLanguage(language))
-            {
-                std::ignore = GetFfiUiDescriptor(language);
-            }
-
             results.Clear();
             class_list.clear();
 
@@ -1467,14 +1462,16 @@ int App::Generate(wxCmdLineParser& parser, bool& is_project_loaded)
     std::vector<std::string> class_list;
     const std::chrono::steady_clock::time_point start_time = std::chrono::steady_clock::now();
 
-    ResetFfiUiDiagnosticCount();
+    ResetKwxEvidenceDiagnosticCount();
     const size_t generate_errors =
         GenerateAllLanguages(generate_type, test_only, results, class_list);
 
-    if (const std::size_t ffi_diagnostics = GetFfiUiDiagnosticCount(); ffi_diagnostics > 0)
+    if (const std::size_t ffi_diagnostics = GetKwxEvidenceDiagnosticCount(); ffi_diagnostics > 0)
     {
         wxue::string& summary = m_cmdline_log.emplace_back();
-        summary << "FFI: " << ffi_diagnostics << " unsupported role call(s) reported";
+        summary << "FFI: " << ffi_diagnostics
+                << " set property/properties not emitted for the target language (see comments "
+                   "beside the generated code)";
     }
 
     wxue::string& log_msg = m_cmdline_log.emplace_back();

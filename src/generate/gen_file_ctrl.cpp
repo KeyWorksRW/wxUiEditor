@@ -52,6 +52,71 @@ wxObject* FileCtrlGenerator::CreateMockup(Node* node, wxObject* parent)
 
 bool FileCtrlGenerator::ConstructionCode(Code& code)
 {
+    // The kwxFFI factories declare (parent, id, folder, filename, wildcard, x, y, w, h, style) --
+    // the three strings sit before the geometry and the style last, unlike the C++ constructor
+    // which takes the style before the position and size (wx_file_ctrl.f90:33,
+    // wxfilectrl_gen.jl:3, wxfilectrl_gen.lua:22, filectrl_gen.go:21, file_ctrl.rs:64,
+    // wxFileCtrl_gen.ts:102). GenFfiPickerCtor's `before_size` shape is exactly that layout.
+    //
+    // The style dummy is integer(c_int) in Fortran and i32 in Rust (wx_file_ctrl.f90:33,
+    // file_ctrl.rs:64), and the TypeScript factory declares `style: number`, so none of them take
+    // the c_long/BigInt treatment the pickers need.
+    if (code.is_ffi())
+    {
+        const Node* node = code.node();
+        const std::string style =
+            node->HasValue(prop_style) ? node->as_string(prop_style) : "wxFC_OPEN";
+
+        // The wildcard default is a real wxString that the C wrapper dereferences
+        // (wx_filectrl.cpp:17), so every lane spells the wrapper's own constant. Code::FfiConstant
+        // supplies the per-language spelling: wxFileSelectorDefaultWildcardStr() (Fortran),
+        // KwxFFI.FileSelectorDefaultWildcardStr() (Julia), wx.FileSelectorDefaultWildcardStr
+        // (LuaJIT/Go), constants::FileSelectorDefaultWildcardStr() (Rust) and the bare
+        // FileSelectorDefaultWildcardStr const (TypeScript).
+        const auto emit_strings = [&](Code& emit)
+        {
+            emit.Comma();
+            if (node->HasValue(prop_initial_folder))
+            {
+                emit.QuotedString(prop_initial_folder);
+            }
+            else
+            {
+                emit.Str("\"\"");
+            }
+            emit.Comma();
+            if (node->HasValue(prop_initial_filename))
+            {
+                emit.QuotedString(prop_initial_filename);
+            }
+            else
+            {
+                emit.Str("\"\"");
+            }
+            emit.Comma();
+            if (node->HasValue(prop_wildcard))
+            {
+                emit.QuotedString(prop_wildcard);
+            }
+            else
+            {
+                emit.Str(GetFfiWxConstant(code, "wxFileSelectorDefaultWildcardStr"));
+            }
+        };
+
+        FfiPickerCtorOptions options;
+        options.fortran_style_width = FfiStyleWidth::int_width;
+        options.rust_style_width = FfiStyleWidth::int_width;
+        options.typescript_bigint_style = false;
+        // FileCtrl::new_full takes `rect: Rect` (file_ctrl.rs:64) rather than four integers, so the
+        // geometry is emitted in the wrapper's own shape.
+        options.rust_rect_geometry = true;
+
+        GenFfiPickerCtor(code, "wxFileCtrl", FfiPickerArgs::before_size, emit_strings, style,
+                         options);
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass();
     code.ValidParentName().Comma().as_string(prop_id);
     code.Comma().QuotedString(prop_initial_folder).Comma().QuotedString(prop_initial_filename);
@@ -99,22 +164,53 @@ bool FileCtrlGenerator::SettingsCode(Code& code)
         // wxDialog and wxFrame will set the focus to this control after all controls are created.
         if (!form->is_Gen(gen_wxDialog) && !form->is_Type(type_frame_form))
         {
-            code.Eol(eol_if_empty).NodeName().Function("SetFocus(").EndFunction();
+            code.Eol(eol_if_empty);
+            if (code.is_ffi())
+            {
+                GenFfiSetFocus(code);
+            }
+            else
+            {
+                code.NodeName().Function("SetFocus(").EndFunction();
+            }
         }
     }
 
     if (code.IntValue(prop_filter_index) > 0)
     {
-        code.Eol(eol_if_empty)
-            .NodeName()
-            .Function("SetFilterIndex(")
-            .as_string(prop_filter_index)
-            .EndFunction();
+        code.Eol(eol_if_empty);
+        if (code.is_ffi())
+        {
+            // wx_file_ctrl_set_filter_index(obj, index) -- receiver first, a void subroutine
+            // (wx_file_ctrl.f90:142); kwxJulia's member is set_filter_index!
+            // (wxfilectrl_gen.jl:93).
+            GenFfiCall(code, { "wxFileCtrl", "SetFilterIndex", "set_filter_index!" },
+                       [&](Code& call)
+                       {
+                           call.as_string(prop_filter_index);
+                       });
+        }
+        else
+        {
+            code.NodeName().Function("SetFilterIndex(").as_string(prop_filter_index).EndFunction();
+        }
     }
 
     if (code.IsTrue(prop_show_hidden))
     {
-        code.Eol(eol_if_empty).NodeName().Function("ShowHidden(").True().EndFunction();
+        code.Eol(eol_if_empty);
+        if (code.is_ffi())
+        {
+            GenFfiCall(code, { "wxFileCtrl", "ShowHidden", "show_hidden!" },
+                       [&](Code& call)
+                       {
+                           call.True();
+                       });
+        }
+        else
+        {
+            code.NodeName().Function("ShowHidden(").True().EndFunction();
+        }
     }
 
     return true;

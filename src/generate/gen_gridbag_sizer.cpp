@@ -178,6 +178,43 @@ void GridBagSizerGenerator::AfterCreation(wxObject* wxobject, wxWindow* /*wxpare
 
 bool GridBagSizerGenerator::ConstructionCode(Code& code)
 {
+    if (code.is_ffi())
+    {
+        // Every wrapper declares `wxGridBagSizer(vgap, hgap)`; passing nothing is not an overload,
+        // so the two integers are always emitted.
+        GenFfiSizerCtorHead(code);
+        code.as_string(prop_vgap).Comma().as_string(prop_hgap);
+        GenFfiSizerCtorTail(code);
+
+        const wxSize min_size = code.node()->as_wxSize(prop_minimum_size);
+        if (min_size.GetX() != -1 || min_size.GetY() != -1)
+        {
+            GenFfiSizerSetMinSize(code, min_size);
+        }
+
+        const wxSize empty_cell_size = code.node()->as_wxSize(prop_empty_cell_size);
+        if (code.HasValue(prop_empty_cell_size) && empty_cell_size != wxDefaultSize)
+        {
+            GenFfiSizerSetEmptyCellSize(code, empty_cell_size);
+        }
+
+        const wxue::string& direction = code.node()->as_string(prop_flexible_direction);
+        if (!direction.empty() && !direction.is_sameas("wxBOTH"))
+        {
+            code.Eol();
+            GenFfiSizerFlagSetter(code, true, direction);
+
+            const wxue::string& non_flex_growth =
+                code.node()->as_string(prop_non_flexible_grow_mode);
+            if (!non_flex_growth.empty() && !non_flex_growth.is_sameas("wxFLEX_GROWMODE_SPECIFIED"))
+            {
+                code.Eol();
+                GenFfiSizerFlagSetter(code, false, non_flex_growth);
+            }
+        }
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass();
 
     if (code.node()->as_int(prop_vgap) != 0 || code.node()->as_int(prop_hgap) != 0)
@@ -213,6 +250,45 @@ bool GridBagSizerGenerator::ConstructionCode(Code& code)
 bool GridBagSizerGenerator::AfterChildrenCode(Code& code)
 {
     Node* node = code.node();
+
+    if (code.is_ffi())
+    {
+        // The growable row/column members are receiver-first in Fortran/Julia and snake_case in
+        // Rust, so they cannot go through the generic NodeName().Function() spelling below.
+        auto emit_growable = [&](GenEnum::PropName prop_name)
+        {
+            const wxue::string& growable = node->as_string(prop_name);
+            if (growable.empty())
+            {
+                return;
+            }
+            const wxue::ViewVector values(growable, ',');
+            for (const auto& iter: values)
+            {
+                const int val = iter.atoi();
+                int proportion = 0;
+                if (auto pos = iter.find(':'); wxue::is_found(pos))
+                {
+                    proportion = wxue::atoi(wxue::find_nonspace(iter.subview(pos + 1)));
+                }
+                code.Eol();
+                GenFfiSizerGrowable(code, prop_name == prop_growablerows, val, proportion);
+            }
+        };
+        emit_growable(prop_growablecols);
+        emit_growable(prop_growablerows);
+
+        if (code.IsTrue(prop_hide_children))
+        {
+            code.Eol();
+            GenFfiSizerShowItems(code, false);
+        }
+
+        // The growable setters and ShowItems have already been emitted above; the form-level attach
+        // is the last statement, exactly as the C++ emitter orders it.
+        GenFfiSizerAttachToParent(code);
+        return true;
+    }
 
     // If growable settings are used, there can be a lot of lines of code generated. To make
     // it a bit clearer in C++, we put it in braces.

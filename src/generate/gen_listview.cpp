@@ -58,6 +58,15 @@ wxObject* ListViewGenerator::CreateMockup(Node* node, wxObject* parent)
 
 bool ListViewGenerator::ConstructionCode(Code& code)
 {
+    // Every kwxFFI list-view factory takes the full positional list (parent, id, x, y, w, h,
+    // style); the mode (`wxLC_REPORT`) is a style bit and is always emitted so the generated line
+    // states which view is created (GetFfiStyleExpression appends it).
+    if (code.is_ffi())
+    {
+        GenFfiWindowCtor(code, "wxListView", FfiCtorKind::plain_window);
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass().ValidParentName().Comma().Add(prop_id);
 
     // Note that the default style is not specified, so that it will always be generated. That makes
@@ -70,6 +79,14 @@ bool ListViewGenerator::ConstructionCode(Code& code)
 
 bool ListViewGenerator::SettingsCode(Code& code)
 {
+    // The report-mode initializer builds a wxListItem object and calls InsertItem/SetItem with it.
+    // No kwxFFI binding wraps wxListItem's setters, so this whole block is C++/Python/Ruby only --
+    // the same reason the column-label loop is skipped for the FFI languages.
+    if (code.is_ffi())
+    {
+        return true;
+    }
+
     if (code.is_PropValue(prop_mode, "wxLC_REPORT") && code.HasValue(prop_column_labels))
     {
         if (code.HasValue(prop_contents))

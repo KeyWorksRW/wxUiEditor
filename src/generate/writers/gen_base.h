@@ -26,6 +26,8 @@ class WriteCode;
 class wxWindow;
 class wxProgressDialog;
 
+class BaseGenerator;
+
 class EmbeddedImage;
 
 #include "language_traits.h"  // LanguageTraits, LanguageStrategy
@@ -176,6 +178,11 @@ protected:
 
     // Call if GenAfterChildren() returns false and node's parent is a sizer
     void GenParentSizer(Node* node, bool need_closing_brace);
+
+    // Writes the kwxFFI gate's message for every set property the node's generator cannot emit,
+    // as a one-line comment plus a diagnostic count. Called from GenSettings() for the six kwx
+    // languages only.
+    void ReportUnsupportedFfiProperties(Node* node, BaseGenerator* generator);
 
     // In C++ adds a line with "{" and indents. Other languages just indent.
     void BeginBrace();

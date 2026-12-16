@@ -17,6 +17,7 @@
 
 #include "code.h"                        // Code -- Helper class for generating code
 #include "eventhandler_dlg.h"            // EventHandlerDlg static functions
+#include "ffi_names.h"                   // GetGoFormReceiver
 #include "gen_common.h"                  // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"               // Common XRC generating functions
 #include "lambdas.h"                     // Functions for formatting and storage of lambda events
@@ -25,6 +26,8 @@
 #include "wxue_namespace/wxue_string.h"  // wxue::string
 
 #include "pugixml.hpp"  // xml read/write/create/process
+
+#include "wxue_namespace/wxue_view_vector.h"  // wxue::ViewVector
 
 namespace
 {
@@ -246,6 +249,257 @@ bool StdDialogButtonSizerGenerator::ConstructionCode(Code& code)
     Node* node = code.node();
     const wxue::string& def_btn_name = node->as_string(prop_default_button);
 
+    if (code.is_fortran())
+    {
+        // std_btn = wx_dialog_create_std_dialog_button_sizer(form_window,
+        //     int(ior(wxOK(), wxCANCEL()), kind=c_long)) -- the wrapper creates the buttons and
+        // realizes them in one call (wx_dialog.f90:257); its flags dummy is integer(c_long). No
+        // separate realize is emitted. The outer sizer's add_sizer is emitted by
+        // GenFortranSizerItem().
+        code.NodeName()
+            .Str(" = wx_dialog_create_std_dialog_button_sizer(")
+            .Str(GetFortranFormVar(node->get_Form()))
+            .Comma();
+        std::string flags;
+        auto append_flag = [&flags](std::string_view expression)
+        {
+            if (expression.empty())
+            {
+                return;
+            }
+            if (flags.empty())
+            {
+                flags = expression;
+                return;
+            }
+            flags = "ior(" + flags + ", " + std::string(expression) + ")";
+        };
+        if (node->as_bool(prop_OK))
+        {
+            append_flag(code.FfiConstant("OK"));
+        }
+        else if (node->as_bool(prop_Yes))
+        {
+            append_flag(code.FfiConstant("YES"));
+        }
+        if (node->as_bool(prop_No))
+        {
+            append_flag(code.FfiConstant("NO"));
+        }
+        if (node->as_bool(prop_Cancel))
+        {
+            append_flag(code.FfiConstant("CANCEL"));
+        }
+        else if (node->as_bool(prop_Close))
+        {
+            append_flag(code.FfiConstant("CLOSE"));
+        }
+        if (node->as_bool(prop_Apply))
+        {
+            append_flag(code.FfiConstant("APPLY"));
+        }
+        if (node->as_bool(prop_Help))
+        {
+            append_flag(code.FfiConstant("HELP"));
+        }
+        code.Str("int(").Str(flags.empty() ? "0" : flags).Str(", kind=c_long)");
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_julia())
+    {
+        // std_btn = create_std_dialog_button_sizer(dialog, KwxFFI.OK() | KwxFFI.CANCEL())
+        // The kwxJulia helper takes the dialog first (wxdialog_gen.jl:179) and realizes the
+        // buttons in one call, so no separate realize!() is emitted. The outer sizer's
+        // add_sizer!(..., std_btn, ...) is emitted by GenJuliaSizerItem().
+        code.NodeName()
+            .Str(" = create_std_dialog_button_sizer(")
+            .Str(GetJuliaFormVar(node->get_Form()))
+            .Comma();
+        std::string flags;
+        auto append_flag = [&flags](std::string_view expression)
+        {
+            if (expression.empty())
+            {
+                return;
+            }
+            if (!flags.empty())
+            {
+                flags += " | ";
+            }
+            flags += expression;
+        };
+        if (node->as_bool(prop_OK))
+        {
+            append_flag(code.FfiConstant("OK"));
+        }
+        else if (node->as_bool(prop_Yes))
+        {
+            append_flag(code.FfiConstant("YES"));
+        }
+        if (node->as_bool(prop_No))
+        {
+            append_flag(code.FfiConstant("NO"));
+        }
+        if (node->as_bool(prop_Cancel))
+        {
+            append_flag(code.FfiConstant("CANCEL"));
+        }
+        else if (node->as_bool(prop_Close))
+        {
+            append_flag(code.FfiConstant("CLOSE"));
+        }
+        if (node->as_bool(prop_Apply))
+        {
+            append_flag(code.FfiConstant("APPLY"));
+        }
+        if (node->as_bool(prop_Help))
+        {
+            append_flag(code.FfiConstant("HELP"));
+        }
+        code.Str(flags.empty() ? "0" : flags).EndFunction();
+        return true;
+    }
+
+    if (code.is_go())
+    {
+        // kwxGO creates the sizer on the dialog: stdBtn := state.dialog.CreateStdDialogButtonSizer(
+        // wx.OK | wx.CANCEL). The wrapper creates the buttons and realizes them in one call, so
+        // no separate Realize() is emitted. The outer sizer's AddSizerFlags(stdBtn, ...) is emitted
+        // by GenGoSizerItem() with the raw handle (no .Ptr()).
+        code.NodeName()
+            .Str(" := ")
+            .Str(GetGoFormReceiver(node->get_Form()))
+            .Str(".CreateStdDialogButtonSizer(");
+        wxue::string flags;
+        BuildDialogButtonFlags(node, flags, def_btn_name);
+        if (flags.empty())
+        {
+            code.Str("0");
+        }
+        else
+        {
+            // gofmt requires spaces around the bitwise-or, so join the translated constants
+            // with " | " rather than letting Add() emit a bare "|".
+            const wxue::ViewVector parts(flags, "|", wxue::TRIM::both);
+            bool is_first = true;
+            for (const auto& part: parts)
+            {
+                if (part.empty())
+                {
+                    continue;
+                }
+                if (!is_first)
+                {
+                    code.Str(" | ");
+                }
+                code.Add(part);
+                is_first = false;
+            }
+        }
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_rust())
+    {
+        // let std_btn = dialog.create_std_button_sizer(constants::OK() | constants::CANCEL())
+        //     .expect("wxDialog_CreateStdDialogButtonSizer returned null");
+        // kwxRust returns Option<StdDialogButtonSizer> (dialog.rs:212), so the handle is unwrapped
+        // before it is added. The wrapper creates and realizes the buttons in one call, so no
+        // separate realize() is emitted. AddAuto() at the top of ConstructionCode() already wrote
+        // the `let ` keyword, so this branch adds only the assignment and the call.
+        code.NodeName();
+        code.Str(" = ").Str(GetRustFormVar(node->get_Form())).Str(".create_std_button_sizer(");
+
+        std::string flags;
+        if (node->as_bool(prop_OK))
+        {
+            flags = code.FfiConstant("OK");
+        }
+        else if (node->as_bool(prop_Yes))
+        {
+            flags = code.FfiConstant("YES");
+        }
+        if (node->as_bool(prop_No))
+        {
+            flags += (flags.empty() ? "" : " | ") + code.FfiConstant("NO");
+        }
+        if (node->as_bool(prop_Cancel))
+        {
+            flags += (flags.empty() ? "" : " | ") + code.FfiConstant("CANCEL");
+        }
+        else if (node->as_bool(prop_Close))
+        {
+            flags += (flags.empty() ? "" : " | ") + code.FfiConstant("CLOSE");
+        }
+        if (node->as_bool(prop_Apply))
+        {
+            flags += (flags.empty() ? "" : " | ") + code.FfiConstant("APPLY");
+        }
+        if (node->as_bool(prop_Help))
+        {
+            flags += (flags.empty() ? "" : " | ") + code.FfiConstant("HELP");
+        }
+        if (flags.empty())
+        {
+            flags = "0";
+        }
+        code.Str(flags).Str(")");
+        code.Eol().Tab().Str(".expect(\"wxDialog_CreateStdDialogButtonSizer returned null\")");
+        code.Str(code.get_traits().stmt_end);
+        return true;
+    }
+
+    if (code.is_typescript())
+    {
+        // const stdBtn = dialog.CreateStdDialogButtonSizer(BigInt(OK | CANCEL))!. The wrapper
+        // creates the buttons and realizes them in one call, so no separate Realize() is emitted.
+        // The outer sizer's AddSizer(stdBtn.ptr, ...) is emitted by GenTypeScriptSizerItem().
+        // AddAuto() above already emitted the `let ` keyword for a local TypeScript variable.
+        code.NodeName();
+        code.Str(" = ")
+            .Str(GetTypeScriptFormVar(node->get_Form()))
+            .Str(".CreateStdDialogButtonSizer(");
+
+        wxue::string flags;
+        BuildDialogButtonFlags(node, flags, def_btn_name);
+        code.Str("BigInt(");
+        if (flags.empty())
+        {
+            code.Str("0");
+        }
+        else
+        {
+            code.Add(flags);
+        }
+        code.Str("))!").Str(code.get_traits().stmt_end);
+        return true;
+    }
+
+    if (code.is_luajit())
+    {
+        // local stdBtn = dialog:CreateStdDialogButtonSizer(wx.OK + wx.CANCEL)
+        // The wrapper creates the buttons and realizes them in one call (wxdialog_gen.lua:150), so
+        // no separate Realize() is emitted. The outer sizer's AddSizer(stdBtn, ...) is emitted by
+        // GenLuaJITSizerItem(). Lua has no bitwise-or, so the flag mask is summed.
+        code.NodeName().Str(" = ").Str(GetLuaJITFormVar(node->get_Form()));
+        code.Function("CreateStdDialogButtonSizer(");
+        wxue::string flags;
+        BuildDialogButtonFlags(node, flags, def_btn_name);
+        if (flags.empty())
+        {
+            code.Str("0");
+        }
+        else
+        {
+            code.Str(GetLuaJITFlagExpression(node, flags));
+        }
+        code.EndFunction();
+        return true;
+    }
+
     if (CanUseCreateStdDialogButtonSizer(node))
     {
         code.NodeName().Assign().FormFunction("CreateStdDialogButtonSizer(");
@@ -331,6 +585,27 @@ bool StdDialogButtonSizerGenerator::ConstructionCode(Code& code)
     }
     code.Eol().NodeName().Function("Realize(").EndFunction();
     return true;
+}
+
+// ConstructionCode() reads the default button and the nine button flags; minimum_size is emitted
+// by the same function and is framework-handled. prop_static_line is C++/Python/Ruby only -- the
+// kwx languages attach the sizer without the separated static line -- so it is deliberately
+// absent and will be reported when set.
+auto StdDialogButtonSizerGenerator::GetFfiHandledProps() const -> std::span<const GenEnum::PropName>
+{
+    static constexpr auto handled = std::to_array<GenEnum::PropName>({
+        prop_default_button,
+        prop_OK,
+        prop_Yes,
+        prop_Save,
+        prop_No,
+        prop_Cancel,
+        prop_Close,
+        prop_Apply,
+        prop_Help,
+        prop_ContextHelp,
+    });
+    return handled;
 }
 
 namespace

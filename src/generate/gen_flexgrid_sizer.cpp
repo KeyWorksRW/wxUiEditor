@@ -73,9 +73,80 @@ wxObject* FlexGridSizerGenerator::CreateMockup(Node* node, wxObject* parent)
 
 bool FlexGridSizerGenerator::ConstructionCode(Code& code)
 {
-    code.AddAuto().NodeName().CreateClass();
-
     Node* node = code.node();
+
+    if (code.is_ffi())
+    {
+        // Every wrapper declares the four-argument factory (rows, cols, vgap, hgap), so rows is
+        // always passed even when wxWidgets is expected to deduce it -- the C++ 3-argument
+        // columns-only overload has no wrapper equivalent.
+        GenFfiSizerCtorHead(code);
+        code.as_string(prop_rows)
+            .Comma()
+            .as_string(prop_cols)
+            .Comma()
+            .as_string(prop_vgap)
+            .Comma()
+            .as_string(prop_hgap);
+        GenFfiSizerCtorTail(code);
+
+        // The growable row/col calls are receiver-first module functions in Fortran and Julia and
+        // snake_case members in Rust, so the generic NodeName().Function() spelling cannot express
+        // them. The C++ emitter wraps a long run of them in braces for readability; that construct
+        // has no meaning in the other languages, so no brace is opened here.
+        auto emit_growable = [&](GenEnum::PropName prop_name)
+        {
+            const wxue::string& growable = node->as_string(prop_name);
+            if (growable.empty())
+            {
+                return;
+            }
+            const wxue::ViewVector values(growable, ',');
+            const int rows = node->as_int(prop_rows);
+            const int cols = node->as_int(prop_cols);
+            const int row_or_col = (prop_name == prop_growablerows) ? rows : cols;
+            for (const auto& iter: values)
+            {
+                const int val = iter.atoi();
+                if (val > row_or_col)
+                {
+                    continue;
+                }
+                int proportion = 0;
+                if (auto pos = iter.find(':'); wxue::is_found(pos))
+                {
+                    proportion = wxue::atoi(wxue::find_nonspace(iter.subview(pos + 1)));
+                }
+                code.Eol();
+                GenFfiSizerGrowable(code, prop_name == prop_growablerows, val, proportion);
+            }
+        };
+        emit_growable(prop_growablecols);
+        emit_growable(prop_growablerows);
+
+        const wxue::string& direction = node->as_string(prop_flexible_direction);
+        if (!direction.empty() && !direction.is_sameas("wxBOTH"))
+        {
+            code.Eol();
+            GenFfiSizerFlagSetter(code, true, direction);
+
+            const wxue::string& non_flex_growth = node->as_string(prop_non_flexible_grow_mode);
+            if (!non_flex_growth.empty() && !non_flex_growth.is_sameas("wxFLEX_GROWMODE_SPECIFIED"))
+            {
+                code.Eol();
+                GenFfiSizerFlagSetter(code, false, non_flex_growth);
+            }
+        }
+
+        const wxSize min_size = node->as_wxSize(prop_minimum_size);
+        if (min_size.GetX() != -1 || min_size.GetY() != -1)
+        {
+            GenFfiSizerSetMinSize(code, min_size);
+        }
+        return true;
+    }
+
+    code.AddAuto().NodeName().CreateClass();
 
     // If rows is empty, only columns are supplied and wxFlexGridSizer will deduece the number of
     // rows to use
@@ -192,6 +263,16 @@ void FlexGridSizerGenerator::AfterCreation(wxObject* wxobject, wxWindow* /*wxpar
 
 bool FlexGridSizerGenerator::AfterChildrenCode(Code& code)
 {
+    if (code.is_ffi())
+    {
+        if (code.IsTrue(prop_hide_children))
+        {
+            GenFfiSizerShowItems(code, false);
+        }
+        GenFfiSizerAttachToParent(code);
+        return true;
+    }
+
     if (code.IsTrue(prop_hide_children))
     {
         code.NodeName().Function("ShowItems(").False().EndFunction();

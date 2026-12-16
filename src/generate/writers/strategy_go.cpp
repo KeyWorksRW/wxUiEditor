@@ -24,6 +24,24 @@ std::string GoStrategy::MapClassName(std::string_view wx_class_name)
     return std::string(wx_class_name.substr(2));
 }
 
+// Go wrapper types strip the wx prefix (frame_gen.go:7 `type Frame struct`), factories are
+// `New<Type>` (frame_gen.go:111 `func NewFrame(...)`), and methods are PascalCase on the wrapper
+// struct (frame_gen.go:68 `func (o *Frame) SetTitle(...)`).
+std::string GoStrategy::ClassTypeName(std::string_view wx_class)
+{
+    return LanguageStrategy::ClassTypeName(wx_class);
+}
+
+std::string GoStrategy::ConstructorName(std::string_view wx_class)
+{
+    return LanguageStrategy::ConstructorName(wx_class);
+}
+
+std::string GoStrategy::MethodCall(std::string_view receiver, std::string_view method)
+{
+    return LanguageStrategy::MethodCall(receiver, method);
+}
+
 void GoStrategy::EmitPlatformBegin(Code& code, std::string_view platforms,
                                    std::string_view conditional)
 {

@@ -10,6 +10,8 @@
 #include <wx/propgrid/manager.h>  // wxPropertyGridManager
 #include <wx/treebook.h>          // wxTreebook: wxNotebook-like control presenting pages in a tree
 
+#include "code.h"            // Code -- Helper class for generating code
+#include "ffi_names.h"       // FfiLocalName, GetFortran/Julia/LuaJIT/Go/Rust/TypeScriptParentRef
 #include "gen_book_utils.h"  // Common Book utilities
 #include "gen_common.h"      // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"   // Common XRC generating functions
@@ -183,12 +185,222 @@ wxObject* TreePageGenerator::CreateMockup(Node* node, wxObject* parent)
 
 bool TreePageGenerator::ConstructionCode(Code& code)
 {
-    code.AddAuto().NodeName().CreateClass();
-
     Node* node = code.node();
     const bool is_display_images = isBookDisplayImages(node);
+    const bool is_sub_page = node->get_Parent()->is_Type(type_treepage);
 
-    if (node->get_Parent()->is_Type(type_treepage))
+    // A TreePage is a wxPanel handed to its owning wxTreebook with AddPage() -- or AddSubPage()
+    // when it is nested inside another TreePage. The six kwxFFI lanes construct it through the
+    // per-language panel factory and add it through the treebook member the wrapper declares:
+    // wx_panel_create + wx_treebook_add_page/_add_sub_page (wx_panel.f90:37,
+    // wx_treebook.f90:55/68), wxPanel + add_page/add_sub_page (wxpanel_gen.jl:3,
+    // wxtreebook_gen.jl:18/30), wx_classes.wxPanel.Create + AddPage/AddSubPage (wxpanel_gen.lua:22,
+    // wxtreebook_gen.lua:32/39), wx.NewPanel + AddPage/AddSubPage (panel_gen.go:29,
+    // treebook_gen.go:25/31), Panel::new_full + add_page/add_sub_page (panel.rs:66,
+    // treebook.rs:64/69) and createWxPanel + AddPage/AddSubPage (wxPanel_gen.ts:52,
+    // wxTreebook_gen.ts:23/33).
+    //
+    // The parent is always the owning wxTreebook, never the node's direct parent (which is another
+    // TreePage when nested) and never ValidParentName(), which has no FFI spelling for a book page
+    // and emitted an empty first argument.
+    if (code.is_ffi())
+    {
+        const Node* treebook = Get_OwnerTreebook(node);
+        ASSERT(treebook);
+        if (!treebook)
+        {
+            return false;
+        }
+
+        const bool has_image = node->HasValue(prop_bitmap) && is_display_images;
+        const int image_index = has_image ? GetTreebookImageIndex(node) : -1;
+        const std::string treebook_name = FfiLocalName(treebook, code.get_language());
+
+        if (code.is_fortran())
+        {
+            // page = wx_panel_create(treebook, wxID_ANY(), -1, -1, -1, -1, wxTAB_TRAVERSAL())
+            code.NodeName().Str(" = wx_panel_create(").Str(treebook_name);
+            code.Comma().Str(GetFortranIdExpression(node));
+            GenFortranWindowPosSizeStyleArgs(code, "wxTAB_TRAVERSAL()");
+            code.EndFunction();
+
+            // wx_treebook_add_page / _add_sub_page return a logical (wx_treebook.f90:55/68), and
+            // Fortran cannot discard a function result. A BLOCK construct scopes the result local
+            // without the form-wide declaration collector -- the shape gen_book_page.cpp uses.
+            code.Eol().Str("block").Eol().Tab().Str("logical :: page_added").Eol().Tab();
+            code.Str(is_sub_page ? "page_added = wx_treebook_add_sub_page(" :
+                                   "page_added = wx_treebook_add_page(");
+            code.Str(treebook_name).Comma().NodeName().Comma().QuotedString(prop_label);
+            code.Comma().TrueFalseIf(prop_select).Comma().itoa(image_index).Str(")");
+            code.Eol().Str("end block");
+            return true;
+        }
+
+        if (code.is_julia())
+        {
+            // page = wxPanel(treebook, KwxFFI.ID_ANY(), -1, -1, -1, -1, KwxFFI.TAB_TRAVERSAL())
+            code.AddAuto().NodeName().Str(" = wxPanel(").Str(treebook_name).Comma();
+            code.Str(GetJuliaIdExpression(node));
+            GenJuliaWindowPosSizeStyleArgs(code, "KwxFFI.TAB_TRAVERSAL()");
+            code.EndFunction();
+
+            // add_page(treebook, page, "text", false, -1) -- receiver first, no bang.
+            code.Eol()
+                .Str(is_sub_page ? "add_sub_page(" : "add_page(")
+                .Str(treebook_name)
+                .Comma()
+                .NodeName()
+                .Comma()
+                .QuotedString(prop_label)
+                .Comma()
+                .TrueFalseIf(prop_select)
+                .Comma()
+                .itoa(image_index)
+                .EndFunction();
+            return true;
+        }
+
+        if (code.is_luajit())
+        {
+            // local page = wx_classes.wxPanel.Create(treebook, wx.ID_ANY, -1, -1, -1, -1,
+            //     wx.TAB_TRAVERSAL)
+            code.AddAuto()
+                .NodeName()
+                .Str(" = wx_classes.wxPanel.Create(")
+                .Str(treebook_name)
+                .Comma();
+            code.Str(GetLuaJITIdExpression(node));
+            GenLuaJITWindowPosSizeStyleArgs(code, "wx.TAB_TRAVERSAL");
+            code.EndFunction();
+
+            // treebook:AddPage(page, "text", false, -1) / :AddSubPage(...) -- colon call.
+            code.Eol()
+                .Str(treebook_name)
+                .Str(is_sub_page ? ":AddSubPage(" : ":AddPage(")
+                .NodeName()
+                .Comma()
+                .QuotedString(prop_label)
+                .Comma()
+                .TrueFalseIf(prop_select)
+                .Comma()
+                .itoa(image_index)
+                .EndFunction();
+            return true;
+        }
+
+        if (code.is_go())
+        {
+            // page := wx.NewPanel(treebook.Ptr(), wx.ID_ANY, -1, -1, -1, -1, wx.TAB_TRAVERSAL)
+            code.NodeName()
+                .Str(" := ")
+                .Str(GetGoFactoryName("wxPanel"))
+                .Str("(")
+                .Str(treebook_name)
+                .Str(".Ptr()");
+            GenGoWindowIdArg(code);
+            GenGoWindowPosSizeStyleArgs(code, "wxTAB_TRAVERSAL");
+            code.EndFunction();
+
+            // treebook.AddPage(page.Ptr(), "text", false, -1) -- four arguments
+            // (treebook_gen.go:25).
+            code.Eol()
+                .Str(treebook_name)
+                .Str(is_sub_page ? ".AddSubPage(" : ".AddPage(")
+                .NodeName()
+                .Str(".Ptr(), ")
+                .QuotedString(prop_label)
+                .Comma()
+                .TrueFalseIf(prop_select)
+                .Comma()
+                .itoa(image_index)
+                .EndFunction();
+            return true;
+        }
+
+        if (code.is_rust())
+        {
+            // let page = Panel::new_full(&treebook, constants::ID_ANY(),
+            //     wx::support::Rect::default(), constants::TAB_TRAVERSAL());
+            std::string style_expression;
+            if (node->HasValue(prop_style))
+            {
+                style_expression = GetRustFlagExpression(node, node->as_string(prop_style));
+            }
+            if (node->HasValue(prop_window_style))
+            {
+                const std::string window_style =
+                    GetRustFlagExpression(node, node->as_string(prop_window_style));
+                if (window_style != "0")
+                {
+                    if (style_expression.empty() || style_expression == "0")
+                    {
+                        style_expression = window_style;
+                    }
+                    else
+                    {
+                        style_expression += " | " + window_style;
+                    }
+                }
+            }
+            if (style_expression.empty())
+            {
+                style_expression = "0";
+            }
+
+            code.Str("let ").NodeName();
+            code.Str(" = ").Str(GetRustFactoryName("wxPanel")).Str("::new_full(&");
+            code.Str(treebook_name).Str(", ").Str(GetRustIdExpression(node));
+            code.Str(", ").Str(GetRustRectFromNode(node)).Str(", ").Str(style_expression);
+            code.Str(")").Str(code.get_traits().stmt_end);
+
+            // treebook.add_page(&page, "text", false, -1) (treebook.rs:64).
+            code.Eol()
+                .Str(treebook_name)
+                .Str(is_sub_page ? ".add_sub_page(&" : ".add_page(&")
+                .NodeName()
+                .Str(", ")
+                .QuotedString(prop_label)
+                .Comma()
+                .TrueFalseIf(prop_select)
+                .Comma()
+                .itoa(image_index)
+                .EndFunction();
+            return true;
+        }
+
+        // TypeScript: const page = createWxPanel(treebook.ptr, ID_ANY, -1, -1, -1, -1,
+        //     TAB_TRAVERSAL)!;  then  treebook.AddPage(page.ptr, "text", false, -1);
+        code.Str("const ").NodeName();
+        code.Str(" = ").Str(GetTypeScriptFactoryName("wxPanel")).Str("(").Str(treebook_name);
+        code.Str(".ptr, ");
+        if (node->HasValue(prop_id))
+        {
+            code.Add(prop_id);
+        }
+        else
+        {
+            code.Add("wxID_ANY");
+        }
+        GenTypeScriptWindowPosSizeStyleArgs(code, "TAB_TRAVERSAL");
+        code.Str(")!").Str(code.get_traits().stmt_end);
+
+        code.Eol()
+            .Str(treebook_name)
+            .Str(is_sub_page ? ".AddSubPage(" : ".AddPage(")
+            .NodeName()
+            .Str(".ptr, ")
+            .QuotedString(prop_label)
+            .Comma()
+            .TrueFalseIf(prop_select)
+            .Comma()
+            .itoa(image_index)
+            .EndFunction();
+        return true;
+    }
+
+    code.AddAuto().NodeName().CreateClass();
+
+    if (is_sub_page)
     {
         Node* treebook = Get_OwnerTreebook(node);
         ASSERT(treebook);
@@ -274,6 +486,32 @@ bool TreePageGenerator::AfterChildrenCode(Code& code)
     if (page_index < 0)
     {
         return false;
+    }
+
+    // Every kwxFFI binding declares ExpandNode with an explicit `expand` flag -- the C++ member
+    // overload with only the page index does not exist there: wx_treebook_expand_node(treebook,
+    // index, .true.) (wx_treebook.f90:113), expand_node!(treebook, index, true)
+    // (wxtreebook_gen.jl:58), treebook:ExpandNode(index, true) (wxtreebook_gen.lua:58),
+    // treebook.ExpandNode(index, true) (treebook_gen.go:59), treebook.expand_node(index, true)
+    // (src/treebook.rs:98), treebook.ExpandNode(index, true) (wxTreebook_gen.ts:55).
+    if (code.is_ffi())
+    {
+        // GenFfiCall()'s receiver defaults to the node's own local; ExpandNode() is a member of
+        // the owning wxTreebook, so that name is passed explicitly. The std::string outlives the
+        // synchronous call, so its string_view is safe.
+        const std::string treebook_name = FfiLocalName(treebook, code.get_language());
+        code.Eol();
+        GenFfiCall(code,
+                   { .wx_class = "wxTreebook",
+                     .method = "ExpandNode",
+                     .julia_method = "expand_node!",
+                     .receiver = treebook_name },
+                   [&](Code& call)
+                   {
+                       call.itoa(page_index);
+                       call.Comma().True();
+                   });
+        return true;
     }
 
     code.Eol().NodeName(treebook).Function("ExpandNode(").itoa(page_index).EndFunction();

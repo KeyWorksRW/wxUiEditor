@@ -10,6 +10,7 @@
 #include "gen_frame_common.h"
 
 #include "code.h"        // Code -- Helper class for generating code
+#include "ffi_names.h"   // GetGoFormReceiver, NodeVarName, GetFfiFormInfo
 #include "gen_common.h"  // GeneratorLibrary -- Generator classes
 #include "utils.h"       // Utility functions that work with properties
 
@@ -155,89 +156,88 @@ static void ConstructionCodeRuby(Code& code, FrameType frame_type)
 
 static void ConstructionCodeFortran(Code& code, FrameType /* frame_type */)
 {
-    // module MyFrame_mod
-    //     use kwx_fortran
-    //     implicit none
-    //     type(wx_frame_t) :: self
-    // contains
-    // subroutine create(parent)
-    //     type(c_ptr), intent(in) :: parent
-
-    code.Str("module ").NodeName().Str("_mod").Eol();
-    code.Tab().Str("use kwx_fortran").Eol();
-    code.Tab().Str("implicit none").Eol();
-    code.Tab().Str("type(wx_frame_t) :: self").Eol();
-    code.Eol();
-    code.Str("contains").Eol();
-    code.Eol();
-    code.Str("subroutine create(parent)").Eol();
-    code.Tab().Str("type(c_ptr), intent(in) :: parent");
+    // form_window = wx_frame_create(parent_window, wxID_ANY(), "<title>", -1, -1, -1, -1,
+    //     wxDEFAULT_FRAME_STYLE())
+    // The kwxFortran factory takes the parent wrapper, the id, the title and the four
+    // position/size integers, then the style (wx_frame.f90:204). The generated entry already
+    // declared `form_window` and assigned `parent_window%ptr = parent`.
+    code.Str(GetFortranFormVar(code.node())).Str(" = wx_frame_create(").Str("parent_window");
+    code.Comma().Str(GetFortranIdExpression(code.node()));
+    code.Comma();
+    if (code.HasValue(prop_title))
+    {
+        code.QuotedString(prop_title);
+    }
+    else
+    {
+        code.Str("\"\"");
+    }
+    GenFortranWindowPosSizeStyleArgs(code, "wxDEFAULT_FRAME_STYLE()");
+    code.EndFunction();
 }
 
 static void ConstructionCodeGo(Code& code, FrameType /* frame_type */)
 {
-    // type MyFrame struct {
-    //     frame *wx.Frame
-    // }
-    //
-    // func NewMyFrame(parent wx.Pointer) *MyFrame {
-    //     self := &MyFrame{}
-
-    code.Str("type ").NodeName().Str(" struct {").Eol();
-    code.Tab().Str("frame *wx.Frame").Eol();
-    code.Str("}").Eol();
-    code.Eol();
-    code.Str("func New").NodeName().Str("(parent wx.Pointer) *").NodeName().Str(" {").Eol();
-    code.Tab().Str("self := &").NodeName().Str("{}");
+    // state.frame = wx.NewFrame(parent, wx.ID_ANY, "<title>", -1, -1, -1, -1, style)
+    code.Str(GetGoFormReceiver(code.node())).Str(" = wx.NewFrame(parent");
+    GenGoWindowIdArg(code);
+    code.Comma().QuotedString(prop_title);
+    GenGoWindowPosSizeStyleArgs(code, "wxDEFAULT_FRAME_STYLE");
+    code.EndFunction();
 }
 
 static void ConstructionCodeJulia(Code& code, FrameType /* frame_type */)
 {
-    // mutable struct MyFrame
-    //     frame::Ptr{Cvoid}
-    //
-    //     function MyFrame(parent=nothing)
-    //         self = new()
-
-    code.Str("mutable struct ").NodeName().Eol();
-    code.Indent();
-    code.Tab().Str("frame::Ptr{Cvoid}").Eol();
-    code.Eol();
-    code.Tab().Str("function ").NodeName().Str("(parent=nothing)").Eol();
-    code.Indent();
-    code.Tab().Str("self = new()");
+    // frame = wxFrame(parent, KwxFFI.ID_ANY(), "<title>", -1, -1, -1, -1,
+    // KwxFFI.DEFAULT_FRAME_STYLE()) The kwxJulia factory takes the parent wrapper, the id, the
+    // title and the four position/size integers, then the style as a single integer
+    // (wxframe_gen.jl:3).
+    code.Str(GetJuliaFormVar(code.node()))
+        .Str(" = wxFrame(")
+        .Str("parent")
+        .Comma()
+        .Str(GetJuliaIdExpression(code.node()))
+        .Comma()
+        .QuotedString(prop_title);
+    GenJuliaWindowPosSizeStyleArgs(code, "KwxFFI.DEFAULT_FRAME_STYLE()");
+    code.EndFunction();
 }
 
 static void ConstructionCodeLuaJIT(Code& code, FrameType /* frame_type */)
 {
-    // local MyFrame = {}
-    // MyFrame.__index = MyFrame
-    //
-    // function MyFrame:new(parent)
-    //     local self = setmetatable({}, MyFrame)
-
-    code.Str("local ").NodeName().Str(" = {}").Eol();
-    code.NodeName().Str(".__index = ").NodeName().Eol();
-    code.Eol();
-    code.Str("function ").NodeName().Str(":new(parent)").Eol();
-    code.Tab().Str("local self = setmetatable({}, ").NodeName().Str(")");
+    // local frame = wx_classes.wxFrame.Create(parent, wx.ID_ANY, "<title>", -1, -1, -1, -1,
+    //     wx.DEFAULT_FRAME_STYLE)
+    // The kwxLuaJIT module table is `wx_classes` (kwxffi_idiomatic_gen.lua:176) and its factory is
+    // the per-class `Create` (wxframe_gen.lua:22). It takes the parent wrapper, the id, the title
+    // and the four position/size integers, then the style.
+    code.Str("local ")
+        .Str(GetLuaJITFormVar(code.node()))
+        .Str(" = wx_classes.")
+        .Str(code.node()->get_DeclName())
+        .Str(".Create(parent");
+    code.Comma().Str(GetLuaJITIdExpression(code.node())).Comma();
+    if (code.HasValue(prop_title))
+    {
+        code.QuotedString(prop_title);
+    }
+    else
+    {
+        code.Str("\"\"");
+    }
+    GenLuaJITWindowPosSizeStyleArgs(code, "wx.DEFAULT_FRAME_STYLE");
+    code.EndFunction();
 }
 
 static void ConstructionCodeTypeScript(Code& code, FrameType /* frame_type */)
 {
-    // The module scaffold (gen_typescript.cpp) wraps this text in a class constructor, so no
-    // leading tab is emitted on the first line -- the writer supplies the block indentation.
     const LanguageTraits& traits = code.get_traits();
-    const Node* node = code.node();
+    Node* node = code.node();
+    const std::string form_var = GetTypeScriptFormVar(node);
 
-    // Create a wxString for the title -- required by the FFI API for string parameters.
-    code.Str("const titleStr = createWxString(").QuotedString(prop_title).Str(")");
-    code.Str(traits.stmt_end).Eol();
-
-    // createWxFrame(parent, id, titlePtr, x, y, width, height, style), one argument per line.
-    code.Str(traits.self_reference).Str(".frame = createWxFrame(").Eol().Tab();
-    code.Str("parent").Comma().Eol().Tab();
-
+    // kwxTypeScript factories take the title as a wxString pointer and the position and size as
+    // four separate integers. The factory returns a nullable wrapper, so the result is asserted
+    // non-null with '!'.
+    code.Str("const ").Str(form_var).Str(" = createWxFrame(").Str("parent").Str(", ");
     if (code.HasValue(prop_id))
     {
         code.Add(prop_id);
@@ -246,28 +246,23 @@ static void ConstructionCodeTypeScript(Code& code, FrameType /* frame_type */)
     {
         code.Add("wxID_ANY");
     }
-    code.Comma().Eol().Tab();
+    code.Str(", createWxString(").QuotedString(prop_title).Str(").ptr");
 
-    code.Str("titleStr.ptr").Comma().Eol().Tab();
+    // Position: -1, -1 signals default position to the wrapper factory.
+    code.Str(", -1, -1");
 
-    // Position: -1, -1 signals default position to the FFI layer.
-    code.Str("-1").Comma().Eol().Tab();
-    code.Str("-1").Comma().Eol().Tab();
-
-    // Size: width and height as separate int parameters.
+    // Size: the frame's own size (the minimum_size is applied later by SettingsCode()).
     const wxSize frame_size = node->as_wxSize(prop_size);
     if (frame_size == wxDefaultSize)
     {
-        code.Str("-1").Comma().Eol().Tab();
-        code.Str("-1").Comma().Eol().Tab();
+        code.Str(", -1, -1");
     }
     else
     {
-        code.itoa(frame_size.x).Comma().Eol().Tab();
-        code.itoa(frame_size.y).Comma().Eol().Tab();
+        code.Comma().itoa(frame_size.x).Comma().itoa(frame_size.y);
     }
 
-    // Style flags.
+    code.Comma();
     if (code.HasValue(prop_style))
     {
         code.Add(prop_style);
@@ -277,10 +272,15 @@ static void ConstructionCodeTypeScript(Code& code, FrameType /* frame_type */)
         code.Add("wxDEFAULT_FRAME_STYLE");
     }
 
-    code.Eol().Str(")!").Str(traits.stmt_end).Eol();
+    code.Str(")!").Str(traits.stmt_end);
+}
 
-    // Free the wxString that was allocated for the title.
-    code.Str("titleStr.Delete()").Str(traits.stmt_end);
+static void ConstructionCodeRust(Code& code, FrameType /* frame_type */)
+{
+    // let frame = Frame::new(&NO_PARENT, "title");
+    // The kwxRust builder takes `&impl WxWindow`; the form is parentless, so the NO_PARENT sentinel
+    // stands in for the raw handle. A form with a declared size uses new_full (GenRustFormCtor).
+    GenRustFormCtor(code, "Frame", "DEFAULT_FRAME_STYLE");
 }
 
 bool FrameCommon::ConstructionCode(Code& code, FrameType frame_type)
@@ -326,7 +326,7 @@ bool FrameCommon::ConstructionCode(Code& code, FrameType frame_type)
                 ConstructionCodeTypeScript(code, frame_type);
                 break;
             case GenLang::rust:
-                code.AddComment("Rust construction code is not yet implemented", true);
+                ConstructionCodeRust(code, frame_type);
                 break;
             default:
                 code.AddComment("Unsupported FFI language", true);
@@ -347,7 +347,56 @@ bool FrameCommon::ConstructionCode(Code& code, FrameType frame_type)
 bool FrameCommon::SettingsCode(Code& code, FrameType frame_type)
 {
     // TypeScript has no unqualified SetWindowVariant() call -- the form field carries it.
-    if (!code.is_typescript() && !code.node()->is_PropValue(prop_variant, "normal"))
+    if (!code.is_typescript() && code.is_fortran() &&
+        !code.node()->is_PropValue(prop_variant, "normal"))
+    {
+        // kwxFortran is receiver-first and a void member is a subroutine: `call
+        // wx_window_set_window_variant(form_window, wxWINDOW_VARIANT_SMALL())`
+        // (wx_window.f90:553).
+        code.Eol(eol_if_empty)
+            .Str("call wx_window_set_window_variant(")
+            .Str(GetFortranFormVar(code.node()))
+            .Comma();
+        if (code.node()->is_PropValue(prop_variant, "small"))
+        {
+            code.Str(code.FfiConstant("WINDOW_VARIANT_SMALL"));
+        }
+        else if (code.node()->is_PropValue(prop_variant, "mini"))
+        {
+            code.Str(code.FfiConstant("WINDOW_VARIANT_MINI"));
+        }
+        else
+        {
+            code.Str(code.FfiConstant("WINDOW_VARIANT_LARGE"));
+        }
+
+        code.EndFunction();
+    }
+    else if (!code.is_typescript() && code.is_julia() &&
+             !code.node()->is_PropValue(prop_variant, "normal"))
+    {
+        // kwxJulia is receiver-first and void member calls carry the `!` suffix
+        // (wxwindow_gen.jl:125 `set_window_variant!(obj, variant)`).
+        code.Eol(eol_if_empty)
+            .Str("set_window_variant!(")
+            .Str(GetJuliaFormVar(code.node()))
+            .Comma();
+        if (code.node()->is_PropValue(prop_variant, "small"))
+        {
+            code.Str(code.FfiConstant("WINDOW_VARIANT_SMALL"));
+        }
+        else if (code.node()->is_PropValue(prop_variant, "mini"))
+        {
+            code.Str(code.FfiConstant("WINDOW_VARIANT_MINI"));
+        }
+        else
+        {
+            code.Str(code.FfiConstant("WINDOW_VARIANT_LARGE"));
+        }
+
+        code.EndFunction();
+    }
+    else if (!code.is_typescript() && !code.node()->is_PropValue(prop_variant, "normal"))
     {
         code.Eol(eol_if_empty).FormFunction("SetWindowVariant(");
         if (code.node()->is_PropValue(prop_variant, "small"))
@@ -457,14 +506,78 @@ bool FrameCommon::SettingsCode(Code& code, FrameType frame_type)
     const Node* frame = code.node();
     const wxSize min_size = frame->as_wxSize(prop_minimum_size);
     const wxSize max_size = frame->as_wxSize(prop_maximum_size);
+    // TypeScript and Go set the form's own min/max size here: Code::GenMinMaxSize() skips a form
+    // (allow_minmax is false), so this is the only place the two-integer wrapper call is emitted
+    // for the form.
     if (min_size != wxDefaultSize)
     {
         if (code.is_typescript())
         {
             // kwxFFI signature: SetMinSize(width: number, height: number)
             code.Eol()
-                .Str(code.get_traits().self_reference)
-                .Str(".frame.SetMinSize(")
+                .Str(GetTypeScriptFormVar(code.node()))
+                .Str(".SetMinSize(")
+                .itoa(min_size.x)
+                .Comma()
+                .itoa(min_size.y)
+                .EndFunction();
+        }
+        else if (code.is_go())
+        {
+            // kwxGO signature: SetMinSize(width int, height int) on the form wrapper.
+            code.Eol()
+                .Str(GetGoFormReceiver(code.node()))
+                .Str(".SetMinSize(")
+                .itoa(min_size.x)
+                .Comma()
+                .itoa(min_size.y)
+                .EndFunction();
+        }
+        else if (code.is_rust())
+        {
+            // kwxRust signature: set_min_size(size: wx::support::Size).
+            code.Eol()
+                .Str(GetRustFormVar(code.node()))
+                .Str(".set_min_size(wx::support::Size { width: ")
+                .itoa(min_size.x)
+                .Str(", height: ")
+                .itoa(min_size.y)
+                .Str(" })")
+                .Str(code.get_traits().stmt_end);
+        }
+        else if (code.is_julia())
+        {
+            // kwxJulia signature: set_min_size!(obj, width, height) (wxtoplevelwindow_gen.jl:141).
+            code.Eol()
+                .Str("set_min_size!(")
+                .Str(GetJuliaFormVar(code.node()))
+                .Comma()
+                .itoa(min_size.x)
+                .Comma()
+                .itoa(min_size.y)
+                .EndFunction();
+        }
+        else if (code.is_fortran())
+        {
+            // kwxFortran: call wx_top_level_window_set_min_size(form_window, width, height)
+            // (wx_top_level_window.f90:229). A frame is a wxTopLevelWindow, so that is the wrapper
+            // the corpus uses for a form's own minimum size.
+            code.Eol()
+                .Str("call wx_top_level_window_set_min_size(")
+                .Str(GetFortranFormVar(code.node()))
+                .Comma()
+                .itoa(min_size.x)
+                .Comma()
+                .itoa(min_size.y)
+                .EndFunction();
+        }
+        else if (code.is_luajit())
+        {
+            // kwxLuaJIT: Window:SetMinSize(width, height) on the form wrapper
+            // (wxtoplevelwindow_gen.lua:121).
+            code.Eol()
+                .Str(GetLuaJITFormVar(code.node()))
+                .Function("SetMinSize(")
                 .itoa(min_size.x)
                 .Comma()
                 .itoa(min_size.y)
@@ -483,8 +596,66 @@ bool FrameCommon::SettingsCode(Code& code, FrameType frame_type)
         if (code.is_typescript())
         {
             code.Eol()
-                .Str(code.get_traits().self_reference)
-                .Str(".frame.SetMaxSize(")
+                .Str(GetTypeScriptFormVar(code.node()))
+                .Str(".SetMaxSize(")
+                .itoa(max_size.x)
+                .Comma()
+                .itoa(max_size.y)
+                .EndFunction();
+        }
+        else if (code.is_go())
+        {
+            code.Eol()
+                .Str(GetGoFormReceiver(code.node()))
+                .Str(".SetMaxSize(")
+                .itoa(max_size.x)
+                .Comma()
+                .itoa(max_size.y)
+                .EndFunction();
+        }
+        else if (code.is_rust())
+        {
+            code.Eol()
+                .Str(GetRustFormVar(code.node()))
+                .Str(".set_max_size(wx::support::Size { width: ")
+                .itoa(max_size.x)
+                .Str(", height: ")
+                .itoa(max_size.y)
+                .Str(" })")
+                .Str(code.get_traits().stmt_end);
+        }
+        else if (code.is_julia())
+        {
+            // kwxJulia signature: set_max_size!(obj, width, height) (wxwindow_gen.jl:1631).
+            code.Eol()
+                .Str("set_max_size!(")
+                .Str(GetJuliaFormVar(code.node()))
+                .Comma()
+                .itoa(max_size.x)
+                .Comma()
+                .itoa(max_size.y)
+                .EndFunction();
+        }
+        else if (code.is_fortran())
+        {
+            // kwxFortran: call wx_window_set_max_size(form_window, width, height)
+            // (wx_window.f90:2341).
+            code.Eol()
+                .Str("call wx_window_set_max_size(")
+                .Str(GetFortranFormVar(code.node()))
+                .Comma()
+                .itoa(max_size.x)
+                .Comma()
+                .itoa(max_size.y)
+                .EndFunction();
+        }
+        else if (code.is_luajit())
+        {
+            // kwxLuaJIT: Window:SetMaxSize(width, height) on the form wrapper
+            // (wxwindow_gen.lua:1203).
+            code.Eol()
+                .Str(GetLuaJITFormVar(code.node()))
+                .Function("SetMaxSize(")
                 .itoa(max_size.x)
                 .Comma()
                 .itoa(max_size.y)
@@ -499,7 +670,37 @@ bool FrameCommon::SettingsCode(Code& code, FrameType frame_type)
         }
     }
 
-    if (!code.is_typescript() && code.HasValue(prop_window_extra_style))
+    if (!code.is_typescript() && code.is_fortran() && code.HasValue(prop_window_extra_style))
+    {
+        // kwxFortran: call wx_window_set_extra_style(form_window,
+        //     int(ior(wx_window_get_extra_style(form_window), <style>), kind=c_long))
+        // (wx_window.f90:2246, wx_window.f90:792). The setter's dummy is integer(c_long), the
+        // getter returns integer(c_int), so the combined mask is converted explicitly.
+        code.Eol(eol_if_needed)
+            .Str("call wx_window_set_extra_style(")
+            .Str(GetFortranFormVar(code.node()))
+            .Str(", int(ior(wx_window_get_extra_style(")
+            .Str(GetFortranFormVar(code.node()))
+            .Str("), ")
+            .Str(GetFortranFlagExpression(code, code.node()->as_string(prop_window_extra_style)))
+            .Str("), kind=c_long)")
+            .EndFunction();
+    }
+    else if (!code.is_typescript() && code.is_julia() && code.HasValue(prop_window_extra_style))
+    {
+        // kwxJulia: set_extra_style!(obj, get_extra_style(obj) | <style>)
+        // (wxwindow_gen.jl:1549, wxwindow_gen.jl:326).
+        code.Eol(eol_if_needed)
+            .Str("set_extra_style!(")
+            .Str(GetJuliaFormVar(code.node()))
+            .Str(", get_extra_style(")
+            .Str(GetJuliaFormVar(code.node()))
+            .Str(") | ")
+            .Str(GetJuliaFlagExpression(code.node(),
+                                        code.node()->as_string(prop_window_extra_style)))
+            .EndFunction();
+    }
+    else if (!code.is_typescript() && code.HasValue(prop_window_extra_style))
     {
         code.Eol(eol_if_needed).FormFunction("SetExtraStyle(").FormFunction("GetExtraStyle");
         if (!code.get_traits().removes_empty_parens)
@@ -525,7 +726,24 @@ bool FrameCommon::AfterChildrenCode(Code& code, FrameType /* frame_type */)
             {
                 if (child->as_bool(prop_focus))
                 {
-                    code.NodeName(child).Function("SetFocus(").EndFunction();
+                    if (code.is_fortran())
+                    {
+                        // call wx_window_set_focus(choice) -- the kwxFortran member is a
+                        // subroutine owned by wxWindow taking the receiver first
+                        // (wx_window.f90:2252); the generic NodeName().Function() path emits the
+                        // non-existent `choice_set_focus(...)` expression statement.
+                        code.Str("call wx_window_set_focus(").NodeName(child).EndFunction();
+                    }
+                    else if (code.is_julia())
+                    {
+                        // set_focus!(choice) -- receiver first, void so the `!` stays
+                        // (wxwindow_gen.jl:1555).
+                        code.Str("set_focus!(").NodeName(child).EndFunction();
+                    }
+                    else
+                    {
+                        code.NodeName(child).Function("SetFocus(").EndFunction();
+                    }
                     is_focus_set = true;
                     return;
                 }
@@ -560,8 +778,57 @@ bool FrameCommon::AfterChildrenCode(Code& code, FrameType /* frame_type */)
         if (code.is_typescript())
         {
             // TypeScript has no unqualified Centre() -- it is a method on the wrapper object.
-            code.Eol(eol_if_needed).Str(code.get_traits().self_reference).Str(".frame.Center(");
+            code.Eol(eol_if_needed).Str(GetTypeScriptFormVar(code.node())).Str(".Center(");
             code.AddConstant(center).EndFunction();
+        }
+        else if (code.is_go())
+        {
+            // kwxGO spells the wrapper method Center() (window_gen.go:789).
+            code.Eol(eol_if_needed).Str(GetGoFormReceiver(code.node())).Str(".Center(");
+            code.AddConstant(center).EndFunction();
+        }
+        else if (code.is_rust())
+        {
+            // kwxRust spells it center(direction) on Window (window.rs:985), and the direction is a
+            // zero-argument constants:: function.
+            code.Eol(eol_if_needed)
+                .Str(GetRustFormVar(code.node()))
+                .Str(".center(")
+                .Str(GetRustFlagExpression(code.node(), center))
+                .Str(")")
+                .Str(code.get_traits().stmt_end);
+        }
+        else if (code.is_julia())
+        {
+            // kwxJulia spells it center!(obj, direction) (wxwindow_gen.jl:1016), and the
+            // direction is a zero-argument KwxFFI constant function.
+            code.Eol(eol_if_needed)
+                .Str("center!(")
+                .Str(GetJuliaFormVar(code.node()))
+                .Comma()
+                .Str(GetJuliaFlagExpression(code.node(), center))
+                .EndFunction();
+        }
+        else if (code.is_fortran())
+        {
+            // kwxFortran spells it `call wx_window_center(form_window, direction)`
+            // (wx_window.f90:1614), where the direction is a zero-argument constant function.
+            code.Eol(eol_if_needed)
+                .Str("call wx_window_center(")
+                .Str(GetFortranFormVar(code.node()))
+                .Comma()
+                .Str(GetFortranFlagExpression(code, center))
+                .EndFunction();
+        }
+        else if (code.is_luajit())
+        {
+            // kwxLuaJIT spells it Window:Center(direction) (wxwindow_gen.lua:769), where the
+            // direction is a `wx` module constant.
+            code.Eol(eol_if_needed)
+                .Str(GetLuaJITFormVar(code.node()))
+                .Function("Center(")
+                .Str(GetLuaJITFlagExpression(code.node(), center))
+                .EndFunction();
         }
         else
         {
@@ -600,15 +867,7 @@ bool FrameCommon::HeaderCode(Code& code, FrameType frame_type)
     }
     code.Comma().Str("wxWindowID id = ").as_string(prop_id);
     code.Comma().Str("const wxString& title = ");
-    const std::string& title = node->as_string(prop_title);
-    if (code.HasValue(prop_title))
-    {
-        code.QuotedString(title);
-    }
-    else
-    {
-        code.Str("wxEmptyString");
-    }
+    code.QuotedString(prop_title);
     code.Comma().Str("const wxPoint& pos = ");
 
     const wxPoint position = node->as_wxPoint(prop_pos);

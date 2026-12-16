@@ -19,6 +19,17 @@
 bool SpacerGenerator::ConstructionCode(Code& code)
 {
     const Node* node = code.node();
+
+    if (node->get_Parent()->is_Gen(gen_wxGridBagSizer) && code.is_ffi())
+    {
+        // The wrapper's AddSpacer takes the cell plus the flag mask and a border size. Its
+        // wxsizeritem_t result cannot be discarded for Fortran, so the shared helper captures it
+        // (or drops it where the language allows). This path used to fall into the generic
+        // wxGBPosition/wxGBSpan spelling, which no kwx wrapper declares.
+        GenFfiGridBagSpacer(code);
+        return true;
+    }
+
     code.ParentName();
 
     if (node->get_Parent()->is_Gen(gen_wxGridBagSizer))

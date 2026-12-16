@@ -8,7 +8,8 @@
 
 #include "code.h"
 
-#include "mainframe.h"  // MainFrame class
+#include "gen_common.h"  // GenGoWindowIdArg, GenGoWindowPosSizeStyleArgs
+#include "mainframe.h"   // MainFrame class
 
 #include "wxue_namespace/wxue_view_vector.h"  // wxue::ViewVector
 
@@ -93,6 +94,16 @@ Code& Code::Pos(GenEnum::PropName prop_name, int enable_dpi_scaling)
 Code& Code::PosSizeFlags(ScalingType enable_dpi_scaling, bool uses_def_validator,
                          wxue::string_view def_style)
 {
+    if (is_go())
+    {
+        // kwxFFI window factories take left/top/width/height/style as plain integers, so the
+        // generic Pos()/WxSize()/Style() chain (which spells wx.Point/wxSize objects) does not
+        // apply. The fixture's ConstructionCode() has already emitted the parent and the id.
+        GenGoWindowPosSizeStyleArgs(*this, def_style.empty() ? "0" : def_style);
+        EndFunction();
+        return *this;
+    }
+
     const bool pos_scaling = is_ScalingEnabled(prop_pos, enable_dpi_scaling);
     const bool size_scaling = is_ScalingEnabled(prop_size, enable_dpi_scaling);
 
@@ -197,11 +208,15 @@ Code& Code::PosSizeForceStyle(wxue::string_view force_style, bool uses_def_valid
 
 Code& Code::Style(const char* prefix, wxue::string_view force_style)
 {
-    auto add_separator = [this](bool& style_set)
+    // Lua has no bitwise-or operator, so its flag mask is a sum (`wx.EXPAND + wx.ALL`). The
+    // LuaJIT emitter's own flag helpers already join with '+'; this shared path is what every
+    // class that still goes through PosSizeFlags()/Style() uses, so it must agree.
+    const std::string_view separator = is_luajit() ? " + " : "|";
+    auto add_separator = [this, separator](bool& style_set)
     {
         if (style_set)
         {
-            *this += '|';
+            *this += separator;
         }
     };
 
@@ -257,6 +272,7 @@ Code& Code::Style(const char* prefix, wxue::string_view force_style)
             {
                 const wxue::ViewVector multistr(m_node->as_constant(prop_style, prefix), "|",
                                                 wxue::TRIM::both);
+                bool is_first_piece = true;
                 for (auto& iter: multistr)
                 {
                     if (iter.empty())
@@ -264,7 +280,14 @@ Code& Code::Style(const char* prefix, wxue::string_view force_style)
                         continue;
                     }
 
-                    add_separator(style_set);
+                    // The separator belongs *between* pieces, not before the first one. The
+                    // enclosing scope may already have set style_set for an earlier group (a tab
+                    // position, say), and that group's separator was emitted above.
+                    if (!is_first_piece)
+                    {
+                        *this += separator;
+                    }
+                    is_first_piece = false;
 
                     if (iter.is_sameprefix("wx"))
                     {
@@ -275,7 +298,6 @@ Code& Code::Style(const char* prefix, wxue::string_view force_style)
                     {
                         *this += iter;
                     }
-                    style_set = true;
                 }
             }
         }

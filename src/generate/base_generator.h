@@ -9,8 +9,10 @@
 
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 
+#include "gen_enums.h"  // GenEnum::PropName
 #include "wxue_namespace/wxue_string.h"
 
 class Node;
@@ -248,6 +250,12 @@ public:
     // current value.
     virtual auto isLanguagePropSupported(Node* /*unused*/, GenLang, GenEnum::PropName)
         -> std::optional<wxue::string>;
+
+    // The properties this generator's ConstructionCode()/SettingsCode() actually express in the
+    // six kwxFFI languages. isLanguagePropSupported() reports every other property that has a
+    // value, so a dropped setting is never silent. An empty span declares nothing: no report is
+    // made for that generator, because inventing a claim would be worse than the known gap.
+    virtual auto GetFfiHandledProps() const -> std::span<const GenEnum::PropName> { return {}; }
 
     // Allows a generator, such as the MDI forms to specify additional member variables that should
     // be collected and added to the class declaration. These will either be protected: or private:

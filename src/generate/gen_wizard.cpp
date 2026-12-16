@@ -571,15 +571,7 @@ bool WizardFormGenerator::HeaderCode(Code& code)
 
     code.as_string(prop_class_name).Str("(wxWindow* parent, wxWindowID id = ").as_string(prop_id);
     code.Comma().Str("const wxString& title = ");
-    const std::string& title = node->as_string(prop_title);
-    if (code.HasValue(prop_title))
-    {
-        code.QuotedString(title);
-    }
-    else
-    {
-        code.Str("wxEmptyString");
-    }
+    code.QuotedString(prop_title);
 
     code.Comma().Str("const wxPoint& pos = ");
 

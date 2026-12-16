@@ -10,6 +10,7 @@
 
 #include "gen_dir_picker.h"
 
+#include "ffi_names.h"                   // GetGoParentRef, GetJuliaParentRef, ...
 #include "gen_common.h"                  // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"               // Common XRC generating functions
 #include "node.h"                        // Node class
@@ -40,6 +41,47 @@ wxObject* DirPickerGenerator::CreateMockup(Node* node, wxObject* parent)
 
 bool DirPickerGenerator::ConstructionCode(Code& code)
 {
+    // The kwxFFI factories take the full positional list (parent, id, x, y, w, h, path, message,
+    // style) -- the C++ shape names nothing callable in any binding (dirpickerctrl_gen.go:38,
+    // wx_dir_picker_ctrl.f90:55).
+    if (code.is_ffi())
+    {
+        const Node* node = code.node();
+        const std::string path = node->as_string(prop_initial_path);
+        const std::string message = node->as_string(prop_message);
+        // wxDirSelectorPromptStr is not bound in any kwxFFI language; its L0 value is "Select a
+        // directory" (dirctrlcmn.cpp:20), which wx_dirpickerctrl.cpp:19 itself falls back to when
+        // the caller passes null.
+        const std::string style =
+            node->HasValue(prop_style) ? node->as_string(prop_style) : "wxDIRP_DEFAULT_STYLE";
+
+        GenFfiPickerCtor(
+            code, "wxDirPickerCtrl", FfiPickerArgs::after_size,
+            [&](Code& emit)
+            {
+                emit.Comma();
+                if (!path.empty())
+                {
+                    emit.QuotedString(path);
+                }
+                else
+                {
+                    emit.Str("\"\"");
+                }
+                emit.Comma();
+                if (!message.empty())
+                {
+                    emit.QuotedString(message);
+                }
+                else
+                {
+                    emit.Str("\"Select a directory\"");
+                }
+            },
+            style);
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass();
     code.ValidParentName().Comma().as_string(prop_id).Comma();
 
@@ -82,7 +124,14 @@ bool DirPickerGenerator::SettingsCode(Code& code)
         // wxDialog and wxFrame will set the focus to this control after all controls are created.
         if (!form->is_Gen(gen_wxDialog) && !form->is_Type(type_frame_form))
         {
-            code.NodeName().Function("SetFocus(").EndFunction();
+            if (code.is_ffi())
+            {
+                GenFfiSetFocus(code);
+            }
+            else
+            {
+                code.NodeName().Function("SetFocus(").EndFunction();
+            }
         }
     }
 

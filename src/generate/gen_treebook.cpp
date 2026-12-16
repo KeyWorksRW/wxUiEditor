@@ -44,6 +44,22 @@ void TreebookGenerator::OnPageChanged(wxBookCtrlEvent& event)
 
 bool TreebookGenerator::ConstructionCode(Code& code)
 {
+    // wxTreebook is a book class, so the six kwxFFI lanes construct it through the plain-window
+    // factory shape that GenFfiWindowCtor() spells: wx_treebook_create (wx_treebook.f90:87),
+    // wxTreebook (wxtreebook_gen.jl:3), wx_classes.wxTreebook.Create (wxtreebook_gen.lua:22),
+    // wx.NewTreebook (treebook_gen.go:41), Treebook::new_full (src/treebook.rs:84) and
+    // createWxTreebook (wxTreebook_gen.ts:159, asserted non-null). Without this branch the native
+    // shape fell through: Julia and Fortran emitted an empty parent argument (ValidParentName()
+    // has no FFI spelling for a book) and Rust/TypeScript produced a C++ call in a .rs/.ts file.
+    //
+    // Do NOT call BookCtorAddImagelist() here: it has no FFI branch and asserts on an unknown
+    // language, and no kwxFFI lane builds a wxImageList for a book (the TreePage labels carry -1).
+    if (code.is_ffi())
+    {
+        GenFfiWindowCtor(code, "wxTreebook", FfiCtorKind::plain_window, "0");
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass();
     code.ValidParentName().Comma().as_string(prop_id).PosSizeFlags();
     BookCtorAddImagelist(code);

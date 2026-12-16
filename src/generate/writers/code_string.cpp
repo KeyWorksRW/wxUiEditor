@@ -28,6 +28,11 @@ Code& Code::as_string(PropName prop_name)
         if (!is_cpp())
         {
             std::ignore = result.Replace("wx", m_language_wxPrefix);
+            if (is_julia())
+            {
+                // Every kwxJulia constant is a zero-argument function in the KwxFFI submodule.
+                result += "()";
+            }
         }
         *this += result;
         return *this;

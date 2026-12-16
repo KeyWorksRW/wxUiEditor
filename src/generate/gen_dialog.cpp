@@ -8,7 +8,10 @@
 
 #include <wx/dialog.h>  // wxDialogBase class
 
+#include <array>  // std::to_array
+
 #include "code.h"           // Code -- Helper class for generating code
+#include "ffi_names.h"      // GetGoFormReceiver
 #include "gen_base.h"       // BaseCodeGenerator -- Generate Src and Hdr files for Base Class
 #include "gen_common.h"     // Common component functions
 #include "gen_xrc_utils.h"  // Common XRC generating functions
@@ -153,57 +156,86 @@ static void ConstructionCodeRuby(Code& code)
 
 static void ConstructionCodeFortran(Code& code)
 {
-    code.Str("module ").NodeName().Str("_mod").Eol();
-    code.Tab().Str("use kwx_fortran").Eol();
-    code.Tab().Str("implicit none").Eol();
-    code.Tab().Str("type(wx_dialog_t) :: self").Eol();
-    code.Eol();
-    code.Str("contains").Eol();
-    code.Eol();
-    code.Str("subroutine create(parent)").Eol();
-    code.Tab().Str("type(c_ptr), intent(in) :: parent");
+    // form_window = wx_dialog_create(parent_window, wxID_ANY(), "Main Test Dialog", -1, -1, -1,
+    //     -1, wxDEFAULT_DIALOG_STYLE())
+    // The kwxFortran factory takes the parent wrapper, the id, the title and the four
+    // position/size integers, then the style (wx_dialog.f90:172). The generated entry already
+    // declared `form_window` and assigned `parent_window%ptr = parent`.
+    code.Str(GetFortranFormVar(code.node())).Str(" = wx_dialog_create(").Str("parent_window");
+    code.Comma().Str(GetFortranIdExpression(code.node()));
+    code.Comma();
+    if (code.HasValue(prop_title))
+    {
+        code.QuotedString(prop_title);
+    }
+    else
+    {
+        code.Str("\"\"");
+    }
+    GenFortranWindowPosSizeStyleArgs(code, "wxDEFAULT_DIALOG_STYLE()");
+    code.EndFunction();
 }
 
 static void ConstructionCodeGo(Code& code)
 {
-    code.Str("type ").NodeName().Str(" struct {").Eol();
-    code.Tab().Str("dialog *wx.Dialog").Eol();
-    code.Str("}").Eol();
-    code.Eol();
-    code.Str("func New").NodeName().Str("(parent wx.Pointer) *").NodeName().Str(" {").Eol();
-    code.Tab().Str("self := &").NodeName().Str("{}");
+    // state.dialog = wx.NewDialog(parent, wx.ID_ANY, "<title>", -1, -1, -1, -1, style)
+    code.Str(GetGoFormReceiver(code.node())).Str(" = wx.NewDialog(parent");
+    GenGoWindowIdArg(code);
+    code.Comma().QuotedString(prop_title);
+    GenGoWindowPosSizeStyleArgs(code, "wxDEFAULT_DIALOG_STYLE");
+    code.EndFunction();
 }
 
 static void ConstructionCodeJulia(Code& code)
 {
-    code.Str("mutable struct ").NodeName().Eol();
-    code.Indent();
-    code.Tab().Str("dialog::Ptr{Cvoid}").Eol();
-    code.Eol();
-    code.Tab().Str("function ").NodeName().Str("(parent=nothing)").Eol();
-    code.Indent();
-    code.Tab().Str("self = new()");
+    // dialog = wxDialog(parent, KwxFFI.ID_ANY(), "<title>", -1, -1, -1, -1,
+    // KwxFFI.DEFAULT_DIALOG_STYLE()) The kwxJulia factory takes the parent wrapper, the id, the
+    // title and the four position/size integers, then the style as a single integer
+    // (wxdialog_gen.jl:3).
+    code.Str(GetJuliaFormVar(code.node()))
+        .Str(" = wxDialog(")
+        .Str("parent")
+        .Comma()
+        .Str(GetJuliaIdExpression(code.node()))
+        .Comma()
+        .QuotedString(prop_title);
+    GenJuliaWindowPosSizeStyleArgs(code, "KwxFFI.DEFAULT_DIALOG_STYLE()");
+    code.EndFunction();
 }
 
 static void ConstructionCodeLuaJIT(Code& code)
 {
-    code.Str("local ").NodeName().Str(" = {}").Eol();
-    code.NodeName().Str(".__index = ").NodeName().Eol();
-    code.Eol();
-    code.Str("function ").NodeName().Str(":new(parent)").Eol();
-    code.Tab().Str("local self = setmetatable({}, ").NodeName().Str(")");
+    // local dialog = wx_classes.wxDialog.Create(parent, wx.ID_ANY, "<title>", -1, -1, -1, -1,
+    //     wx.DEFAULT_DIALOG_STYLE)
+    // The kwxLuaJIT module table is `wx_classes` (kwxffi_idiomatic_gen.lua:502) and its factory is
+    // the per-class `Create` (wxdialog_gen.lua:22).
+    code.Str("local ")
+        .Str(GetLuaJITFormVar(code.node()))
+        .Str(" = wx_classes.")
+        .Str(code.node()->get_DeclName())
+        .Str(".Create(parent");
+    code.Comma().Str(GetLuaJITIdExpression(code.node())).Comma();
+    if (code.HasValue(prop_title))
+    {
+        code.QuotedString(prop_title);
+    }
+    else
+    {
+        code.Str("\"\"");
+    }
+    GenLuaJITWindowPosSizeStyleArgs(code, "wx.DEFAULT_DIALOG_STYLE");
+    code.EndFunction();
 }
 
 static void ConstructionCodeTypeScript(Code& code)
 {
     const LanguageTraits& traits = code.get_traits();
-    const Node* node = code.node();
+    Node* node = code.node();
+    const std::string form_var = GetTypeScriptFormVar(node);
 
-    code.Tab().Str("const title_wxstr = createWxString(").QuotedString(prop_title).Str(")");
-    code.Str(traits.stmt_end).Eol();
-
-    code.Tab().Str(traits.self_reference).Str(".dialog = wxDialog.Create(").Eol().Tab(2);
-    code.Str("parent").Comma();
+    // createWxDialog(parent, id, titlePtr, x, y, width, height, style) -- the title is a
+    // wxString pointer and the factory returns a nullable wrapper, asserted non-null with '!'.
+    code.Str("const ").Str(form_var).Str(" = createWxDialog(").Str("parent").Str(", ");
 
     if (code.HasValue(prop_id))
     {
@@ -213,20 +245,20 @@ static void ConstructionCodeTypeScript(Code& code)
     {
         code.Add("wxID_ANY");
     }
-    code.Comma().Eol().Tab(2).Str("title_wxstr.ptr").Comma();
+    code.Str(", createWxString(").QuotedString(prop_title).Str(").ptr");
 
-    code.Str("-1, -1").Comma();
+    code.Str(", -1, -1");
 
     const wxSize dialog_size = node->as_wxSize(prop_size);
     if (dialog_size == wxDefaultSize)
     {
-        code.itoa(-1).Comma().itoa(-1);
+        code.Str(", -1, -1");
     }
     else
     {
-        code.itoa(dialog_size.x).Comma().itoa(dialog_size.y);
+        code.Comma().itoa(dialog_size.x).Comma().itoa(dialog_size.y);
     }
-    code.Comma().Eol().Tab(2);
+    code.Comma();
 
     if (code.HasValue(prop_style))
     {
@@ -237,10 +269,15 @@ static void ConstructionCodeTypeScript(Code& code)
         code.Add("wxDEFAULT_DIALOG_STYLE");
     }
 
-    code.Str(")!");
-    code.Str(traits.stmt_end).Eol();
+    code.Str(")!").Str(traits.stmt_end);
+}
 
-    code.Tab().Str("title_wxstr.Delete()").Str(traits.stmt_end);
+static void ConstructionCodeRust(Code& code)
+{
+    // let dialog = Dialog::new(&NO_PARENT, "Main Test Dialog");
+    // The kwxRust builder takes `&impl WxWindow`; the form is parentless, so NO_PARENT stands in
+    // for the raw handle. A form with a declared size uses new_full (GenRustFormCtor).
+    GenRustFormCtor(code, "Dialog", "DEFAULT_DIALOG_STYLE");
 }
 
 // This is only used for Mockup Preview and XrcCompare -- it is not used by the Mockup panel
@@ -326,7 +363,7 @@ bool DialogFormGenerator::ConstructionCode(Code& code)
                 ConstructionCodeTypeScript(code);
                 break;
             case GenLang::rust:
-                code.AddComment("Rust construction code is not yet implemented", true);
+                ConstructionCodeRust(code);
                 break;
             default:
                 code.AddComment("Unsupported FFI language", true);
@@ -346,7 +383,54 @@ bool DialogFormGenerator::ConstructionCode(Code& code)
 
 bool DialogFormGenerator::SettingsCode(Code& code)
 {
-    if (!code.node()->is_PropValue(prop_variant, "normal"))
+    if (code.is_fortran() && !code.node()->is_PropValue(prop_variant, "normal"))
+    {
+        // kwxFortran: a void member is a subroutine: `call
+        // wx_window_set_window_variant(form_window, wxWINDOW_VARIANT_SMALL())`
+        // (wx_window.f90:553).
+        code.Eol(eol_if_empty)
+            .Str("call wx_window_set_window_variant(")
+            .Str(GetFortranFormVar(code.node()))
+            .Comma();
+        if (code.node()->is_PropValue(prop_variant, "small"))
+        {
+            code.Str(code.FfiConstant("WINDOW_VARIANT_SMALL"));
+        }
+        else if (code.node()->is_PropValue(prop_variant, "mini"))
+        {
+            code.Str(code.FfiConstant("WINDOW_VARIANT_MINI"));
+        }
+        else
+        {
+            code.Str(code.FfiConstant("WINDOW_VARIANT_LARGE"));
+        }
+
+        code.EndFunction();
+    }
+    else if (code.is_julia() && !code.node()->is_PropValue(prop_variant, "normal"))
+    {
+        // kwxJulia is receiver-first and void member calls carry the `!` suffix
+        // (wxwindow_gen.jl:125 `set_window_variant!(obj, variant)`).
+        code.Eol(eol_if_empty)
+            .Str("set_window_variant!(")
+            .Str(GetJuliaFormVar(code.node()))
+            .Comma();
+        if (code.node()->is_PropValue(prop_variant, "small"))
+        {
+            code.Str(code.FfiConstant("WINDOW_VARIANT_SMALL"));
+        }
+        else if (code.node()->is_PropValue(prop_variant, "mini"))
+        {
+            code.Str(code.FfiConstant("WINDOW_VARIANT_MINI"));
+        }
+        else
+        {
+            code.Str(code.FfiConstant("WINDOW_VARIANT_LARGE"));
+        }
+
+        code.EndFunction();
+    }
+    else if (!code.node()->is_PropValue(prop_variant, "normal"))
     {
         code.Eol(eol_if_empty).FormFunction("SetWindowVariant(");
         if (code.node()->is_PropValue(prop_variant, "small"))
@@ -421,6 +505,151 @@ bool DialogFormGenerator::AfterChildrenCode(Code& code)
         return false;
     }
     child_node = form->get_Child(0);
+
+    if (code.is_typescript())
+    {
+        // kwxTypeScript attaches the dialog's first sizer with Window.SetSizer(sizer, deleteOld).
+        // The wrapper has no SetSizerAndFit, and the dialog's own size is already spelled in the
+        // ctor, so no separate size handling is needed.
+        code.Eol(eol_if_needed)
+            .Str(GetTypeScriptFormVar(form))
+            .Str(".SetSizer(")
+            .NodeName(child_node)
+            .Str(".ptr, true")
+            .EndFunction();
+
+        const wxue::string& ts_center = form->as_string(prop_center);
+        if (!ts_center.empty() && !ts_center.is_sameas("no"))
+        {
+            code.Eol(eol_if_needed).Str(GetTypeScriptFormVar(form)).Str(".Center(");
+            code.AddConstant(ts_center).EndFunction();
+        }
+        return true;
+    }
+
+    if (code.is_go())
+    {
+        // kwxGO: attach the dialog's first sizer with Window.SetSizer(sizer, deleteOld). The
+        // wrapper has no SetSizerAndFit, and the dialog's own size is already spelled in the ctor.
+        code.Eol(eol_if_needed)
+            .Str(GetGoFormReceiver(form))
+            .Str(".SetSizer(")
+            .NodeName(child_node)
+            .Str(".Ptr(), true")
+            .EndFunction();
+
+        const wxue::string& go_center = form->as_string(prop_center);
+        if (!go_center.empty() && !go_center.is_sameas("no"))
+        {
+            code.Eol(eol_if_needed)
+                .Str(GetGoFormReceiver(form))
+                .Str(".Center(")
+                .AddConstant(go_center)
+                .EndFunction();
+        }
+        return true;
+    }
+
+    if (code.is_rust())
+    {
+        // kwxRust: attach the dialog's first sizer with Window::set_sizer(&sizer, delete_old)
+        // (window.rs:1548). The wrapper has no set_sizer_and_fit, and the dialog's own size is
+        // already spelled in the ctor.
+        code.Eol(eol_if_needed)
+            .Str(GetRustFormVar(form))
+            .Str(".set_sizer(&")
+            .NodeName(child_node)
+            .Str(", true)")
+            .Str(code.get_traits().stmt_end);
+
+        const wxue::string& rust_center = form->as_string(prop_center);
+        if (!rust_center.empty() && !rust_center.is_sameas("no"))
+        {
+            code.Eol(eol_if_needed)
+                .Str(GetRustFormVar(form))
+                .Str(".center(")
+                .Str(GetRustFlagExpression(form, rust_center))
+                .Str(")")
+                .Str(code.get_traits().stmt_end);
+        }
+        return true;
+    }
+
+    if (code.is_julia())
+    {
+        // kwxJulia: attach the dialog's first sizer with set_sizer!(obj, sizer, deleteOld)
+        // (wxwindow_gen.jl:1637). The wrapper has no set_sizer_and_fit!, and the dialog's own size
+        // is already spelled in the ctor.
+        code.Eol(eol_if_needed)
+            .Str("set_sizer!(")
+            .Str(GetJuliaFormVar(form))
+            .Comma()
+            .NodeName(child_node)
+            .Str(", true")
+            .EndFunction();
+
+        const wxue::string& julia_center = form->as_string(prop_center);
+        if (!julia_center.empty() && !julia_center.is_sameas("no"))
+        {
+            code.Eol(eol_if_needed)
+                .Str("center!(")
+                .Str(GetJuliaFormVar(form))
+                .Comma()
+                .Str(GetJuliaFlagExpression(form, julia_center))
+                .EndFunction();
+        }
+        return true;
+    }
+
+    if (code.is_luajit())
+    {
+        // kwxLuaJIT attaches the dialog's first sizer with Window:SetSizer(sizer, deleteOld)
+        // (wxwindow_gen.lua:1207). The wrapper has no SetSizerAndFit shorthand here, so the two
+        // calls are spelled out; the dialog's own size is already in the ctor.
+        code.Eol(eol_if_needed)
+            .Str(GetLuaJITFormVar(form))
+            .Function("SetSizer(")
+            .NodeName(child_node)
+            .Str(", true")
+            .EndFunction();
+
+        const wxue::string& lua_center = form->as_string(prop_center);
+        if (!lua_center.empty() && !lua_center.is_sameas("no"))
+        {
+            code.Eol(eol_if_needed)
+                .Str(GetLuaJITFormVar(form))
+                .Function("Center(")
+                .Str(GetLuaJITFlagExpression(form, lua_center))
+                .EndFunction();
+        }
+        return true;
+    }
+
+    if (code.is_fortran())
+    {
+        // kwxFortran: attach the dialog's first sizer with
+        // `call wx_window_set_sizer(form_window, sizer, .true.)` (wx_window.f90:2348). The wrapper
+        // has no set_sizer_and_fit, and the dialog's own size is already spelled in the ctor.
+        code.Eol(eol_if_needed)
+            .Str("call wx_window_set_sizer(")
+            .Str(GetFortranFormVar(form))
+            .Comma()
+            .NodeName(child_node)
+            .Str(", .true.")
+            .EndFunction();
+
+        const wxue::string& fortran_center = form->as_string(prop_center);
+        if (!fortran_center.empty() && !fortran_center.is_sameas("no"))
+        {
+            code.Eol(eol_if_needed)
+                .Str("call wx_window_center(")
+                .Str(GetFortranFormVar(form))
+                .Comma()
+                .Str(GetFortranFlagExpression(code, fortran_center))
+                .EndFunction();
+        }
+        return true;
+    }
 
     const wxSize min_size = form->as_wxSize(prop_minimum_size);
     const wxSize max_size = form->as_wxSize(prop_maximum_size);
@@ -676,6 +905,23 @@ bool DialogFormGenerator::BaseClassNameCode(Code& code)
     }
 
     return true;
+}
+
+// ConstructionCode() (TypeScript) reads title/id/size/style; SettingsCode() turns a non-normal
+// variant into SetWindowVariant(); AfterChildrenCode() turns center into Centre(). The C++-only
+// extra_style is deliberately absent -- the kwx languages do not emit SetExtraStyle() for a
+// form -- so a set extra_style is reported.
+auto DialogFormGenerator::GetFfiHandledProps() const -> std::span<const GenEnum::PropName>
+{
+    static constexpr auto handled = std::to_array<GenEnum::PropName>({
+        prop_title,
+        prop_id,
+        prop_size,
+        prop_style,
+        prop_variant,
+        prop_center,
+    });
+    return handled;
 }
 
 bool DialogFormGenerator::GetIncludes(Node* node, std::set<std::string>& set_src,

@@ -46,6 +46,26 @@ void ListbookGenerator::OnPageChanged(wxListbookEvent& event)
 
 bool ListbookGenerator::ConstructionCode(Code& code)
 {
+    // All six kwxFFI lanes construct through the plain-window factory shape (parent, id, x, y,
+    // width, height, style), which GenFfiWindowCtor() spells per language: wx_listbook_create
+    // (wx_listbook.f90:66), wxListbook (wxlistbook_gen.jl:3), wx_classes.wxListbook.Create
+    // (wxlistbook_gen.lua:22), wx.NewListbook (listbook_gen.go:35), Listbook::new_full
+    // (src/listbook.rs:79) and createWxListbook (wxListbook_gen.ts:123, which returns
+    // `wxListbook | null` and is asserted). Without this branch the native shape fell through and
+    // the binding saw a bare `wxListbook(this, id)` with no factory.
+    //
+    // wxBK_DEFAULT is this class's declared style default (src/xml/containers.xml:165-176) and its
+    // value is 0, so the helper's default stays "0": GetFfiFactoryStyle() appends prop_style after
+    // the default, and the node already carries wxBK_DEFAULT in that property.
+    if (code.is_ffi())
+    {
+        GenFfiWindowCtor(code, "wxListbook", FfiCtorKind::plain_window, "0");
+        // Do NOT call BookCtorAddImagelist() here: it has no FFI branch and asserts on an unknown
+        // language, and the other book classes (Choicebook, Notebook) likewise skip it for the
+        // kwxFFI lanes -- neither binding exposes a wxImageList builder the emitter can reach.
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass();
     code.ValidParentName().Comma().as_string(prop_id).PosSizeFlags(code::allow_scaling, false,
                                                                    "wxBK_DEFAULT");

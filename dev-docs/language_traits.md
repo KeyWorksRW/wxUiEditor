@@ -63,9 +63,35 @@ expressed as declarative data. Every code generator accesses traits through the 
 | Trait | Type | Purpose | C++ | Python | Ruby |
 |-------|------|---------|-----|--------|------|
 | `construction_suffix` | `string_view` | Appended after class name in object creation | `""` | `""` | `".new"` |
-| `wx_prefix` | `string_view` | wxWidgets identifier prefix | `"wx"` | `"wx."` | `"Wx::"` |
+| `wx_prefix` | `string_view` | Prefix applied to a wx identifier in the target language | `"wx"` | `"wx."` | `"Wx::"` |
+| `class_prefix` | `string_view` | Prefix applied to a wx class name | `"wx"` | `"wx."` | `"Wx::"` |
 
-All six FFI languages use `"wx_"` as their `wx_prefix`.
+`wx_prefix` and `class_prefix` are separate fields and are not interchangeable for the FFI
+languages: Julia's `wx_prefix` is the module qualifier `"KwxFFI."` while its `class_prefix` stays
+`"wx"`, and TypeScript has an empty `wx_prefix` with `"wx"` as its `class_prefix`.
+
+#### Call-form Spelling (kwxFFI languages)
+
+How a wrapper names the type and constructor of a wx class, how it reaches the native pointer
+behind a wrapper handle, and which roles need a language-specific scope qualifier. `ClassTypeName()`,
+`ConstructorName()` and `MethodCall()` on `LanguageStrategy` derive the call form from these fields,
+so an emitter spells a wrapper call once and lets the traits table fill in the rest.
+
+| Trait | Type | Purpose | Fortran | Go | Julia | LuaJIT | Rust | TypeScript |
+|-------|------|---------|---------|----|-------|--------|------|------------|
+| `class_type_style` | `ClassTypeStyle` | How a wx class becomes the wrapper's type name | `lower_snake_t` (`wxframe_t`) | `strip_prefix` (`Frame`) | `identity` (`wxFrame`) | `identity` (`wxFrame`) | `strip_prefix` (`Frame`) | `identity` (`wxFrame`) |
+| `ctor_style` | `CtorStyle` | How a wrapper object is constructed | `snake_class_create` (`wx_frame_create`) | `new_prefix` (`NewFrame`) | `class_function` (`wxFrame`) | `create_suffix` (`Create`) | `type_new` (`Frame::new`) | `create_prefix` (`createWxFrame`) |
+| `pointer_accessor` | `string_view` | Appended to a wrapper handle to reach the native pointer | (none) | `".Ptr()"` | (none) | (none) | (none) | `".ptr"` |
+| `role_scope_qualifier` | `string_view` | Qualifier a role's symbol needs, so a bare member is not named | (none) | (none) | `"Base."` | (none) | (none) | (none) |
+
+`ClassTypeStyle::identity` keeps the class name (`wxFrame`), `strip_prefix` drops the `wx`
+(`Frame`), and `lower_snake_t` lowercases the whole name and appends `_t` (`wxframe_t`).
+`CtorStyle::class_function` also emits `<class>_Create` for a `kwx*` pseudo class.
+
+Languages that pass the wrapper handle itself to a factory leave `pointer_accessor` empty; Go and
+TypeScript unwrap it with `.Ptr()` and `.ptr` respectively. `role_scope_qualifier` is set only
+where a role's symbol would otherwise collide with a base-class member (Julia `Base.`), and empty
+where roles are named plainly.
 
 #### Logical Operators
 
@@ -240,6 +266,90 @@ Each language family emits platform checks differently:
 // Ruby:      if Wx::PLATFORM == 'WXMSW'
 // FFI:       if (wx_get_platform() == WX_PLATFORM_WINDOWS)  (with language-specific syntax)
 ```
+
+## The kwxFFI Call-Form Layer
+
+The traits and strategy answer *how* a language spells a call. Three small layers above them answer
+*which* call to spell. None of them consults an external description file; the role vocabulary is
+compiled in and the capability record ships with the repository.
+
+| Layer | File | Provides |
+|-------|------|----------|
+| Role vocabulary | `src/generate/writers/ffi_roles.{h,cpp}` | `IsFfiKnownRole()`, `GetFfiRoleOwner()`, `GetFfiClassName()` |
+| Identifier & form names | `src/generate/writers/ffi_names.{h,cpp}` | `FfiFormInfo` / `GetFfiFormInfo()`, the token helpers, and the per-language form-variable helpers |
+| Capability evidence | `src/generate/writers/kwx_evidence.{h,cpp}` → `C:/rwCode/rwKeyCode/.ttd/<lang>_surface.json` | `LoadKwxEvidence()`, `KwxEntry`, the diagnostic counter |
+
+### ffi_roles — the role vocabulary
+
+A *role* names an operation every wrapper class must supply: `ctor`, `set_label`, `bind`,
+`add_window`, `expand`, and so on (44 entries, `create` and `delete` shared by two class families).
+The vocabulary is the contract between the emitters and the wrapper corpus, so an emitter never
+spells a wrapper member directly.
+
+`GetFfiRoleOwner(role)` returns the class that declares the underlying member — `bind` is owned by
+`wxEvtHandler`, `add_window`/`add_sizer`/`add_spacer` by `wxSizer`, `add_button`/`realize` by
+`wxStdDialogButtonSizer`, the `expand`/`border`/`proportion`/`left`/`right`/`top`/`bottom`/
+`align_h`/`align_v` flags by `wxSizerFlags`, `create` by `wxFont`, `from_base64`/`get_bitmap` by
+`wxBitmap`. An empty owner means the emitting class owns the role itself (`wxDialog.show_modal`,
+`wxMenu.append`, `wxWindow.set_label`). A Fortran `use` list or a Rust scope qualifier is therefore
+derived from the role alone.
+
+`GetFfiClassName(name)` translates a wxUiEditor pseudo-node name (`separator`, `submenu`) to the wx
+class that performs the operation (`wxMenuItem`, `wxMenu`) before any role lookup, and returns a
+real wx class name unchanged. A Fortran module list built from a pseudo name would otherwise name
+a module that does not exist.
+
+### ffi_names — form names and per-language locals
+
+`GetFfiFormInfo(form, language)` derives the identifiers for a form's output file. `quick_mainframe`
+becomes snake `quick_main_frame`, PascalCase `QuickMainFrame`, camel `quickMainFrame`; `quick_dlg`
+becomes `quick_dialog` / `QuickDialog`. `SplitTokens()` handles `_`, `-`, `.` and case boundaries
+and expands the two compound spellings `mainframe` and `dlg`. `JoinSnake()` and `JoinPascal()`
+rebuild the spellings; `IsSnakeLanguage()` (Julia, LuaJIT, Rust, Fortran) and `MakeIdentifier()`
+choose a local's case. `NodeVarName()` returns a node's `var_name` or falls back to
+`DefaultVarName()`.
+
+The form-variable helpers return the expression a generated form uses to name its window and the
+expression a child is parented to:
+
+| Language | Form variable | Parent reference |
+|----------|---------------|------------------|
+| Go | `GetGoFormReceiver()` — `state.dialog` or `state.frame` | `GetGoParentRef()` — `<handle>.Ptr()` |
+| TypeScript | `GetTypeScriptFormVar()` — `dialog`, `wizard` or `frame` | `GetTypeScriptParentRef()` — `<handle>.ptr` |
+| Rust | `GetRustFormVar()` — `dialog` or `frame` | `GetRustParentRef()` — `&<handle>` (constructors take `&impl WxWindow`) |
+| Julia | `GetJuliaFormVar()` — `dialog` or `frame` | `GetJuliaParentRef()` — the wrapper itself, no accessor |
+| Fortran | `GetFortranFormVar()` — `form_window` | `GetFortranParentRef()` — the wrapper (`class(wxwindow_t)`) |
+| LuaJIT | `GetLuaJITFormVar()` — `dialog` or `frame` | `GetLuaJITParentRef()` — the wrapper, unwrapped inside the module |
+
+### kwx_evidence — the only capability evidence
+
+The evidence is the six binding-surface manifests that `kwxgen`/`kwxFFI` regenerate on every run —
+the same files the `key_wx_surface` tool reads:
+
+```
+C:/rwCode/rwKeyCode/.ttd/<lang>_surface.json   for lang in fortran, go, julia, lua, rust, typescript
+```
+
+Each manifest is a JSON object with a `classes` array; an element's `cpp` field is the wx class the
+generator declarations use (`wxFrame`), falling back to `"wx"` + `name`. A manifest that is missing,
+not an object, reports a non-zero `errors` count, or has no `classes` array is skipped entirely.
+
+`LoadKwxEvidence(directory)` takes the directory holding the six manifests (it is **not** a single
+file path) and returns one `KwxEntry{lang, wx_class, roles, state, evidence}` per declared class. It
+never throws: when no manifest can be read it yields an empty table, which claims no capability rather
+than inventing it. `roles` is deliberately empty — a surface manifest records classes and methods,
+not the emitter's role vocabulary — so an entry means "class declared, no role-level evidence",
+never "unverified". `supported_matrix.cpp` and the two gate scripts (`kwx_gaps.ps1`,
+`conformance.ps1`) read the same manifests, so there is exactly one capability source in the
+repository.
+
+`src/generate/kwx_verified.json` was deleted and must not be reintroduced: it was a hand-appended
+record that nothing in `src/generate` read, and it contradicted the regenerated manifests.
+
+`ReportKwxEvidenceDiagnostic()` counts every property an emitter cannot express and writes the
+message through `wxLogStderr`, so the command-line summary can state the total. `kwx_evidence.h`
+also exposes `GetKwxEvidenceDiagnosticCount()` and `ResetKwxEvidenceDiagnosticCount()` for that
+summary.
 
 ## Factory Functions
 

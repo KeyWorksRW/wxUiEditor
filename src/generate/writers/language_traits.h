@@ -113,6 +113,39 @@ struct LanguageTraits
     bool supports_namespaces;     // Language has namespace/module support
     bool supports_classes;        // Language has class/object support
 
+    // How a wx class name becomes the wrapper's type name.
+    enum class ClassTypeStyle : std::uint8_t
+    {
+        identity,       // wxFrame -> wxFrame (TypeScript, Julia, LuaJIT)
+        strip_prefix,   // wxFrame -> Frame   (Go, Rust)
+        lower_snake_t,  // wxFrame -> wxframe_t (Fortran)
+    };
+
+    // How a wrapper object is constructed.
+    enum class CtorStyle : std::uint8_t
+    {
+        none,                // the language has no wrapper constructor (native C++, wx binding)
+        new_prefix,          // Go: NewFrame(...)
+        create_prefix,       // TypeScript: createWxFrame(...)
+        snake_class_create,  // Fortran: wx_frame_create(...)
+        class_function,      // Julia: wxFrame(...), kwxApp_Create(...) for kwx pseudo classes
+        create_suffix,       // LuaJIT: <module table>.Create(...)
+        type_new,            // Rust: Frame::new(...) / Frame::new_full(...)
+    };
+
+    ClassTypeStyle class_type_style { ClassTypeStyle::identity };
+    CtorStyle ctor_style { CtorStyle::none };
+
+    // Appended to a wrapper handle to obtain the native pointer, e.g. ".Ptr()" (Go) or ".ptr"
+    // (TypeScript). Empty for the languages that pass the handle itself.
+    std::string_view pointer_accessor {};
+
+    // Roles whose symbol carries a language-specific scope qualifier, so an emitter that names
+    // the bare member must not: Julia `Base.` for bind, Rust `EvtHandler::`/`Sizer::`/... for the
+    // role owners. Represented as the qualifier prefix a wrapper call needs; empty when the roles
+    // are named plainly.
+    std::string_view role_scope_qualifier {};
+
     // Convenience queries
 
     [[nodiscard]] bool is_cpp_family() const { return family == Family::native_cpp; }
@@ -214,6 +247,25 @@ public:
     // Map a wxWidgets class name to language-appropriate form.
     // e.g., "wxButton" → "wxButton" (C++), "wx.Button" (Python), "Wx::Button" (Ruby)
     [[nodiscard]] virtual std::string MapClassName(std::string_view wx_class_name) = 0;
+
+    // ---- Call-form spelling (kwxFFI languages) ----
+
+    // The wrapper's type name for `wx_class`, derived from `traits.class_type_style`:
+    // wxFrame -> Frame (Go, Rust), wxframe_t (Fortran), wxFrame (TypeScript, Julia, LuaJIT).
+    [[nodiscard]] virtual std::string ClassTypeName(std::string_view wx_class);
+
+    // The wrapper's constructor symbol for `wx_class`, derived from `traits.ctor_style`:
+    // NewFrame (Go), createWxFrame (TypeScript), wx_frame_create (Fortran), wxFrame (Julia),
+    // Create (LuaJIT), Frame::new (Rust). Returns an empty string when the language has no
+    // wrapper constructor convention.
+    [[nodiscard]] virtual std::string ConstructorName(std::string_view wx_class);
+
+    // How `method` is named relative to `receiver`. Returns the text an argument list follows, so
+    // a complete call is MethodCall(receiver, method) + args + ")". The default uses the
+    // language's member operator (`receiver.method(`); a language whose methods take the receiver
+    // as their first argument places it inside the parenthesis.
+    [[nodiscard]] virtual std::string MethodCall(std::string_view receiver,
+                                                 std::string_view method);
 
     // ---- Image data emission ----
 

@@ -9,6 +9,8 @@
 #include <wx/aui/auibook.h>  // wxaui: wx advanced user interface - notebook
 #include <wx/bookctrl.h>     // wxBookCtrlBase: common base class for wxList/Tree/Notebook
 
+#include "code.h"            // Code -- Helper class for generating code
+#include "ffi_names.h"       // GetFortran/Go/Julia/LuaJIT/Rust/TypeScriptParentRef
 #include "gen_book_utils.h"  // Common Book utilities
 #include "gen_common.h"      // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"   // Common XRC generating functions
@@ -128,9 +130,248 @@ wxObject* BookPageGenerator::CreateMockup(Node* node, wxObject* parent)
 
 bool BookPageGenerator::ConstructionCode(Code& code)
 {
-    code.AddAuto().NodeName().CreateClass();
-
     Node* node = code.node();
+
+    // A book page is a wxPanel handed to its book with AddPage(). The six kwxFFI lanes construct
+    // it through the per-language factory and add it through the book's four-argument member:
+    // wx_book_ctrl_base_add_page (wx_book_ctrl_base.f90:254), wxPanel plus add_page
+    // (wxpanel_gen.jl:3, wxnotebook_gen.jl:115), wx_classes.wxPanel.Create plus AddPage
+    // (wxpanel_gen.lua:22, wxnotebook_gen.lua:104), wx.NewPanel plus AddPage (panel_gen.go:29,
+    // notebook_gen.go:106), Panel::new_full plus add_page (panel.rs:66, notebook.rs:162),
+    // createWxPanel plus AddPage (wxPanel_gen.ts:52, wxNotebook_gen.ts:107).
+    //
+    // A page of a wxPropertySheetDialog is parented to the dialog's book control, not to the dialog
+    // itself, and the FFI wrappers reach it through a GetBookCtrl() member the emitters do not
+    // express yet. That shape is left on the generic path rather than emitting a wrong parent.
+    if (code.is_ffi() && !node->get_Parent()->is_Gen(gen_wxPropertySheetDialog))
+    {
+        // The fourth argument is the page image index (-1 means no image); the third is `select`,
+        // which every FFI member takes as an explicit argument even when it is the default false.
+        const bool has_image =
+            node->HasValue(prop_bitmap) && (node->get_Parent()->as_bool(prop_display_images) ||
+                                            node->get_Parent()->is_Gen(gen_wxToolbook));
+        const int image_index = has_image ? GetPageImageIndex(node, node->get_Parent()) : -1;
+
+        if (code.is_fortran())
+        {
+            // page = wx_panel_create(notebook, wxID_ANY(), -1, -1, -1, -1, wxTAB_TRAVERSAL())
+            code.NodeName().Str(" = wx_panel_create(").Str(GetFortranParentRef(node));
+            code.Comma().Str(GetFortranIdExpression(node));
+            GenFortranWindowPosSizeStyleArgs(code, "wxTAB_TRAVERSAL()");
+            code.EndFunction();
+
+            // wx_book_ctrl_base_add_page is a function returning a logical
+            // (wx_book_ctrl_base.f90:254), and Fortran cannot discard a function result. A BLOCK
+            // construct scopes the result local without touching the form-wide declaration
+            // collector -- the same shape gen_text_ctrl.cpp uses for wx_text_ctrl_set_hint.
+            code.Eol()
+                .Str("block")
+                .Eol()
+                .Tab()
+                .Str("logical :: page_added")
+                .Eol()
+                .Tab()
+                .Str("page_added = wx_book_ctrl_base_add_page(")
+                .NodeName(node->get_Parent())
+                .Comma()
+                .NodeName()
+                .Comma()
+                .QuotedString(prop_label)
+                .Comma()
+                .TrueFalseIf(prop_select)
+                .Comma()
+                .itoa(image_index)
+                .Str(")")
+                .Eol()
+                .Str("end block");
+            return true;
+        }
+
+        if (code.is_julia())
+        {
+            // page = wxPanel(notebook, KwxFFI.ID_ANY(), -1, -1, -1, -1, KwxFFI.TAB_TRAVERSAL())
+            code.AddAuto().NodeName().Str(" = wxPanel(").Str(GetJuliaParentRef(node)).Comma();
+            code.Str(GetJuliaIdExpression(node));
+            GenJuliaWindowPosSizeStyleArgs(code, "KwxFFI.TAB_TRAVERSAL()");
+            code.EndFunction();
+
+            // add_page(notebook, page, "text", false, -1) -- receiver first, no bang (it returns
+            // Bool: wxnotebook_gen.jl:115).
+            code.Eol()
+                .Str("add_page(")
+                .NodeName(node->get_Parent())
+                .Comma()
+                .NodeName()
+                .Comma()
+                .QuotedString(prop_label)
+                .Comma()
+                .TrueFalseIf(prop_select)
+                .Comma()
+                .itoa(image_index)
+                .EndFunction();
+            return true;
+        }
+
+        if (code.is_luajit())
+        {
+            // local page = wx_classes.wxPanel.Create(notebook, wx.ID_ANY, -1, -1, -1, -1,
+            //     wx.TAB_TRAVERSAL)
+            code.AddAuto()
+                .NodeName()
+                .Str(" = wx_classes.wxPanel.Create(")
+                .Str(GetLuaJITParentRef(node))
+                .Comma();
+            code.Str(GetLuaJITIdExpression(node));
+            GenLuaJITWindowPosSizeStyleArgs(code, "wx.TAB_TRAVERSAL");
+            code.EndFunction();
+
+            // notebook:AddPage(page, "text", false, -1) -- colon call (wxnotebook_gen.lua:104).
+            code.Eol()
+                .NodeName(node->get_Parent())
+                .Str(":AddPage(")
+                .NodeName()
+                .Comma()
+                .QuotedString(prop_label)
+                .Comma()
+                .TrueFalseIf(prop_select)
+                .Comma()
+                .itoa(image_index)
+                .EndFunction();
+            return true;
+        }
+
+        if (code.is_go())
+        {
+            // page := wx.NewPanel(notebook.Ptr(), wx.ID_ANY, -1, -1, -1, -1, wx.TAB_TRAVERSAL)
+            code.NodeName()
+                .Str(" := ")
+                .Str(GetGoFactoryName("wxPanel"))
+                .Str("(")
+                .Str(GetGoParentRef(node));
+            GenGoWindowIdArg(code);
+            GenGoWindowPosSizeStyleArgs(code, "wxTAB_TRAVERSAL");
+            code.EndFunction();
+
+            // notebook.AddPage(page.Ptr(), "text", false, -1) -- four arguments; the emitted
+            // two-argument call did not match Notebook.AddPage (notebook_gen.go:106).
+            code.Eol()
+                .NodeName(node->get_Parent())
+                .Str(".AddPage(")
+                .NodeName()
+                .Str(".Ptr(), ")
+                .QuotedString(prop_label)
+                .Comma()
+                .TrueFalseIf(prop_select)
+                .Comma()
+                .itoa(image_index)
+                .EndFunction();
+            return true;
+        }
+
+        if (code.is_rust())
+        {
+            // let page = Panel::new_full(&notebook, constants::ID_ANY(),
+            //     wx::support::Rect::default(), constants::TAB_TRAVERSAL());
+            // The full builder is used so the page carries its declared style (panel.rs:66); the
+            // short `new` builder hard-codes style 0. The Rect path is spelled in full because the
+            // generated module does not import it.
+            std::string style_expression;
+            if (node->HasValue(prop_style))
+            {
+                style_expression = GetRustFlagExpression(node, node->as_string(prop_style));
+            }
+            if (node->HasValue(prop_window_style))
+            {
+                const std::string window_style =
+                    GetRustFlagExpression(node, node->as_string(prop_window_style));
+                if (window_style != "0")
+                {
+                    if (style_expression.empty() || style_expression == "0")
+                    {
+                        style_expression = window_style;
+                    }
+                    else
+                    {
+                        style_expression += " | " + window_style;
+                    }
+                }
+            }
+            if (style_expression.empty())
+            {
+                style_expression = "0";
+            }
+
+            code.Str("let ").NodeName();
+            code.Str(" = ").Str(GetRustFactoryName("wxPanel")).Str("::new_full(");
+            code.Str(GetRustParentRef(node)).Str(", ");
+            if (node->HasValue(prop_id))
+            {
+                std::string id_name(node->as_string(prop_id));
+                if (id_name.starts_with("wx"))
+                {
+                    id_name.erase(0, 2);
+                }
+                code.Str(code.FfiConstant(id_name));
+            }
+            else
+            {
+                code.Str("constants::ID_ANY()");
+            }
+            code.Str(", wx::support::Rect::default(), ").Str(style_expression);
+            code.EndFunction();
+
+            // notebook.add_page(&page, "text", false, -1) (notebook.rs:162).
+            code.Eol()
+                .NodeName(node->get_Parent())
+                .Str(".add_page(&")
+                .NodeName()
+                .Str(", ")
+                .QuotedString(prop_label)
+                .Comma()
+                .TrueFalseIf(prop_select)
+                .Comma()
+                .itoa(image_index)
+                .EndFunction();
+            return true;
+        }
+
+        if (code.is_typescript())
+        {
+            // const page = createWxPanel(notebook.ptr, ID_ANY, -1, -1, -1, -1, TAB_TRAVERSAL)!
+            code.Str("const ").NodeName();
+            code.Str(" = ")
+                .Str(GetTypeScriptFactoryName("wxPanel"))
+                .Str("(")
+                .Str(GetTypeScriptParentRef(node))
+                .Str(", ");
+            if (code.HasValue(prop_id))
+            {
+                code.Add(prop_id);
+            }
+            else
+            {
+                code.Add("wxID_ANY");
+            }
+            GenTypeScriptWindowPosSizeStyleArgs(code, "TAB_TRAVERSAL");
+            code.Str(")!").Str(code.get_traits().stmt_end);
+
+            // notebook.AddPage(page.ptr, "text", false, -1) (wxNotebook_gen.ts:107).
+            code.Eol()
+                .NodeName(node->get_Parent())
+                .Str(".AddPage(")
+                .NodeName()
+                .Str(".ptr, ")
+                .QuotedString(prop_label)
+                .Comma()
+                .TrueFalseIf(prop_select)
+                .Comma()
+                .itoa(image_index)
+                .EndFunction();
+            return true;
+        }
+    }
+
+    code.AddAuto().NodeName().CreateClass();
 
     if (node->get_Parent()->is_Gen(gen_wxPropertySheetDialog))
     {

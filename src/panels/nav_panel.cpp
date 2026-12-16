@@ -224,30 +224,14 @@ void NavigationPanel::OnProjectUpdated()
 
     if (m_saved_expansion_state.empty() || m_expansion_root != Project.get_ProjectNode())
     {
-        // New project, or nothing to restore: use the default expansion.
-        ExpandAllNodes(Project.get_ProjectNode());
-
-        std::vector<Node*> forms;
-        Project.CollectForms(forms);
-
-        for (const auto& form: forms)
+        // New project, or nothing to restore: expand the project node and leave all of its
+        // children collapsed.
+        if (const NodeTreeMap::iterator root_iter = m_node_tree_map.find(Project.get_ProjectNode());
+            root_iter != m_node_tree_map.end())
         {
-            if (const NodeTreeMap::iterator result = m_node_tree_map.find(form);
-                result != m_node_tree_map.end())
+            if (m_tree_ctrl->ItemHasChildren(root_iter->second))
             {
-                m_tree_ctrl->Collapse(result->second);
-            }
-        }
-
-        for (const auto& folder: Project.get_ChildNodePtrs())
-        {
-            if (folder->is_Gen(gen_folder))
-            {
-                if (const NodeTreeMap::iterator result = m_node_tree_map.find(folder.get());
-                    result != m_node_tree_map.end())
-                {
-                    m_tree_ctrl->Collapse(result->second);
-                }
+                m_tree_ctrl->Expand(root_iter->second);
             }
         }
     }

@@ -9,6 +9,8 @@
 #include <wx/frame.h>              // wxFrame class interface
 #include <wx/propgrid/propgrid.h>  // wxPropertyGrid
 
+#include <array>  // std::to_array
+
 #include "gen_frame.h"
 
 #include "code.h"
@@ -46,6 +48,26 @@ bool FrameFormGenerator::HeaderCode(Code& code)
 bool FrameFormGenerator::BaseClassNameCode(Code& code)
 {
     return FrameCommon::BaseClassNameCode(code);
+}
+
+// Read by FrameCommon::ConstructionCode/SettingsCode/AfterChildrenCode in the kwxFFI branches.
+// The union covers every language: TypeScript's constructor reads title/id/size/style, the shared
+// SettingsCode emits the min/max size and window extra style, and AfterChildrenCode turns center
+// into Centre(). The C++-only icon and extra_style paths are deliberately absent.
+auto FrameFormGenerator::GetFfiHandledProps() const -> std::span<const GenEnum::PropName>
+{
+    static constexpr auto handled = std::to_array<GenEnum::PropName>({
+        prop_title,
+        prop_id,
+        prop_size,
+        prop_style,
+        prop_variant,
+        prop_minimum_size,
+        prop_maximum_size,
+        prop_window_extra_style,
+        prop_center,
+    });
+    return handled;
 }
 
 int FrameFormGenerator::GenXrcObject(Node* node, pugi::xml_node& object, size_t xrc_flags)

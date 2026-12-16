@@ -178,7 +178,19 @@ bool PageCtrlGenerator::ConstructionCode(Code& code)
             {
                 code += gen_code.GetCode();
                 code.Eol(eol_if_needed).ValidParentName().Function("AddPage(");
-                code.Str(child_node->get_NodeName()).Comma().QuotedString(prop_label);
+                // The child's local must be the spelling its construction line declared, which for
+                // the kwx lanes is FfiLocalName() (Code::NodeName()); a raw get_NodeName() would
+                // disagree as soon as two children share the default var_name. C++/Python/Ruby keep
+                // their existing spelling -- this change must not alter their output.
+                if (code.is_ffi())
+                {
+                    code.NodeName(child_node).Comma();
+                }
+                else
+                {
+                    code.Str(child_node->get_NodeName()).Comma();
+                }
+                code.QuotedString(prop_label);
 
                 // Default is false, so only add parameter if it is true.
                 if (code.IsTrue(prop_select))

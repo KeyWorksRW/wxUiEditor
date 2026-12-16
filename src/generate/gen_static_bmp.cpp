@@ -10,6 +10,7 @@
 #include <wx/statbmp.h>           // wxStaticBitmap class interface
 
 #include "code.h"           // Code -- Helper class for generating code
+#include "ffi_names.h"      // FfiLocalName, Get*ParentRef, Get*IdExpression
 #include "gen_common.h"     // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"  // Common XRC generating functions
 #include "node.h"           // Node class
@@ -68,6 +69,155 @@ static wxSize get_SvgBundleSize(Node* node)
     }
 
     return wxDefaultSize;
+}
+
+// The FFI lanes construct through the bundle overload of the class factory -- the only form that
+// accepts a wxBitmapBundle. Per lane:
+//   Go         wx.NewStaticBitmapWithBundle(parent.Ptr(), wx.ID_ANY, bundle.Ptr(), ...)
+//   TypeScript createWxStaticBitmapWithBundle(page.ptr, ID_ANY, bundle.ptr, ...)!
+//   Rust       StaticBitmap::create_with_bundle(&page, constants::ID_ANY(), &bundle, rect, 0)
+//   Julia      wxStaticBitmap(page, KwxFFI.ID_ANY(), bundle.ptr, -1, -1, -1, -1, 0)
+//   LuaJIT     wx_classes.wxStaticBitmap.CreateWithBundle(page, wx.ID_ANY, bundle, ...)
+//   Fortran    bmp_bundle = <bundle> then
+//              wx_static_bitmap_create_with_bundle(page, wxID_ANY(), bmp_bundle, ...)
+//
+// Fortran needs two statements because its bitmap dummy is `class(wxbitmapbundle_t)`, which a
+// function result cannot satisfy; the handle is therefore materialized into `bmp_bundle`, declared
+// by CollectFortranTree(). The other five pass the expression directly.
+static void GenFfiStaticBitmap(Code& code, const wxue::string& description,
+                               const wxSize& svg_size_def)
+{
+    Node* node = code.node();
+    const GenLang language = code.get_language();
+
+    // Build the bundle in its own Code so the constructor head can be written first; Bundle() may
+    // insert line breaks, which is fine inside an argument list.
+    Code bundle_code(node, language);
+    bundle_code.Bundle(description, svg_size_def);
+    const std::string bundle = bundle_code.GetCode();
+
+    const std::string local(FfiLocalName(node, GenLang::fortran));
+
+    if (language == GenLang::fortran)
+    {
+        // The art-provider accessor returns the wrapper handle itself (wx_bitmapbundle_t,
+        // wx_art_provider.f90:63), so it is assigned whole. The SVG/base64 emitters return a raw
+        // c_ptr from the C interface (wxBitmapBundle_CreateFromSVGBase64,
+        // kwxffi_gdi.f90:7725), which only fills the handle's `ptr` member.
+        if (description.contains("Art"))
+        {
+            code.Str(local).Str("_bundle = ").Str(bundle);
+        }
+        else
+        {
+            code.Str(local).Str("_bundle%ptr = ").Str(bundle);
+        }
+        code.Eol();
+        code.NodeName()
+            .Str(" = wx_static_bitmap_create_with_bundle(")
+            .Str(GetFortranParentRef(node));
+        code.Comma().Str(GetFortranIdExpression(node)).Comma().Str(local).Str("_bundle");
+        GenFfiWindowPosSize(code);
+        code.Comma().Str(GetFfiFactoryStyle(code, "0")).Str(")");
+        // The art-provider bundle is owned (its `owned` member is true), and the constructor copies
+        // it -- the compiled port releases it right after the call
+        // (kwxFortran/samples/animate/animate.f90:920-923).
+        if (description.contains("Art"))
+        {
+            code.Eol().Str("call wx_bitmap_bundle_delete(").Str(local).Str("_bundle)");
+        }
+        return;
+    }
+
+    if (language == GenLang::go)
+    {
+        // The bundle factory returns an owned *BitmapBundle, so the handle is passed with .Ptr().
+        code.NodeName().Str(" := ").Str(GetGoFactoryName("wxStaticBitmapWithBundle")).Str("(");
+        code.Str(GetGoParentRef(node));
+        GenGoWindowIdArg(code);
+        code.Comma().Str(bundle).Str(".Ptr()");
+        GenFfiWindowPosSize(code);
+        code.Comma().Str(GetFfiFactoryStyle(code, "0")).Str(")");
+        return;
+    }
+
+    if (language == GenLang::typescript)
+    {
+        // createWxStaticBitmapWithBundle takes `Pointer` for the bitmap; the factory returns
+        // `wxStaticBitmap | null` and is asserted. An art-provider bundle is a wrapper, so its .ptr
+        // is passed; the SVG/base64 emitters already yield a raw Pointer (kwx.wxBitmapBundle_*).
+        code.Str("const ").NodeName().Str(" = ").Str(
+            GetTypeScriptFactoryName("wxStaticBitmapWithBundle"));
+        code.Str("(").Str(GetTypeScriptParentRef(node)).Str(", ");
+        if (node->HasValue(prop_id))
+        {
+            code.Add(prop_id);
+        }
+        else
+        {
+            code.Add("wxID_ANY");
+        }
+        code.Comma().Str(bundle);
+        if (description.contains("Art"))
+        {
+            code.Str(".ptr");
+        }
+        GenFfiWindowPosSize(code);
+        code.Comma().Str(GetFfiFactoryStyle(code, "0"));
+        code.Str(")!").Str(code.get_traits().stmt_end);
+        return;
+    }
+
+    if (language == GenLang::rust)
+    {
+        // StaticBitmap::create_with_bundle(parent, id, bitmap, rect, style) --
+        // src/static_bitmap.rs:65. The bundle expression already ends with `.unwrap()`, so `&`
+        // reborrows the temporary for the duration of the enclosing statement.
+        code.Str("let ").NodeName().Str(" = ").Str(GetRustFactoryName("wxStaticBitmap"));
+        code.Str("::create_with_bundle(").Str(GetRustParentRef(node)).Comma();
+        std::string id_name = node->HasValue(prop_id) ? node->as_string(prop_id) : "wxID_ANY";
+        if (id_name.starts_with("wx"))
+        {
+            id_name.erase(0, 2);
+        }
+        code.Str(code.FfiConstant(id_name)).Comma().Str("&").Str(bundle);
+        const wxSize size = node->as_wxSize(prop_size);
+        code.Comma();
+        if (size == wxDefaultSize)
+        {
+            code.Str("wx::support::Rect::default()");
+        }
+        else
+        {
+            code.Str("wx::support::Rect { x: -1, y: -1, width: ")
+                .itoa(size.x)
+                .Str(", height: ")
+                .itoa(size.y)
+                .Str(" }");
+        }
+        code.Comma().Str(GetFfiFactoryStyle(code, "0"));
+        code.Str(")").Str(code.get_traits().stmt_end);
+        return;
+    }
+
+    if (language == GenLang::julia)
+    {
+        // The bundle overload dispatches on the second constructor: it takes `Ptr{Cvoid}`, so the
+        // bundle's .ptr is passed (kwxJulia samples/animate/animate.jl:562).
+        code.AddAuto().NodeName().Str(" = wxStaticBitmap(").Str(GetJuliaParentRef(node)).Comma();
+        code.Str(GetJuliaIdExpression(node)).Comma().Str(bundle).Str(".ptr");
+        GenFfiWindowPosSize(code);
+        code.Comma().Str(GetFfiFactoryStyle(code, "0"));
+        code.Str(")");
+        return;
+    }
+
+    // LuaJIT: CreateWithBundle unwraps the bitmap with _H.ptr(bitmap) itself.
+    code.AddAuto().NodeName().Str(" = wx_classes.wxStaticBitmap.CreateWithBundle(");
+    code.Str(GetLuaJITParentRef(node)).Comma().Str(GetLuaJITIdExpression(node)).Comma().Str(bundle);
+    GenFfiWindowPosSize(code);
+    code.Comma().Str(GetFfiFactoryStyle(code, "0"));
+    code.Str(")");
 }
 
 bool StaticBitmapGenerator::ConstructionCode(Code& code)
@@ -139,8 +289,13 @@ bool StaticBitmapGenerator::ConstructionCode(Code& code)
             }
             else if (code.is_ffi())
             {
-                code.NodeName().CreateClass().ValidParentName().Comma().as_string(prop_id).Comma();
-                code.Bundle(prop_bitmap, svg_size_def);
+                // The bundle overload of the class factory, in the shape each binding declares --
+                // GenFfiStaticBitmap() spells all six. The generic CreateClass()/Bundle() pair this
+                // replaced emitted the native shape, which passed a wxSize object the kwxFFI
+                // art-provider free function does not take (Go: `too many arguments in conversion
+                // to wx.Size`; TypeScript: `typeof wxSize is not callable`).
+                GenFfiStaticBitmap(code, code.node()->as_string(prop_bitmap), svg_size_def);
+                return true;
             }
             code.PosSizeFlags();
         }

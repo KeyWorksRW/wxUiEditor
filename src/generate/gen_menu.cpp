@@ -10,6 +10,9 @@
 #include <wx/propgrid/manager.h>   // wxPropertyGridManager
 #include <wx/propgrid/propgrid.h>  // wxPropertyGrid
 
+#include <array>  // std::to_array
+
+#include "ffi_names.h"      // GetGoFormReceiver
 #include "gen_common.h"     // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"  // Common XRC generating functions
 #include "mainframe.h"      // MainFrame -- Main window frame
@@ -21,9 +24,127 @@
 
 bool MenuGenerator::ConstructionCode(Code& code)
 {
+    if (code.is_rust())
+    {
+        // let menu = Menu::new("&File"); -- the wrapper's short constructor is title-only
+        // (menu.rs:190).
+        code.Str("let ").NodeName();
+        code.Str(" = ").Str(GetRustFactoryName("wxMenu")).Str("::new(");
+        if (code.HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Str(")").Str(code.get_traits().stmt_end);
+        return true;
+    }
+
+    if (code.is_fortran())
+    {
+        // menu = wx_menu_create("&File", 0) -- the kwxFortran factory takes the title and the
+        // style (wx_menu.f90:293). A stock id is not used here: the menu bar's append receives the
+        // label as the bar title.
+        code.NodeName().Str(" = wx_menu_create(");
+        if (code.HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Comma().Str("0").EndFunction();
+        return true;
+    }
+
+    if (code.is_julia())
+    {
+        // menu = wxMenu("&File", 0) -- the kwxJulia factory takes the title and the style
+        // (wxmenu_gen.jl:3). The label is the menu's own title; a stock id is not used here -- the
+        // menu bar's append() receives the label as the bar title.
+        code.AddAuto().NodeName().Str(" = wxMenu(");
+        if (code.HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Comma().Str("0").EndFunction();
+        return true;
+    }
+
+    if (code.is_go())
+    {
+        // menu := wx.NewMenu("&File", 0)
+        code.NodeName().Str(" := wx.NewMenu(");
+        if (code.HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.EmptyString();
+        }
+        code.Comma().Str("0").EndFunction();
+        return true;
+    }
+
+    if (code.is_luajit())
+    {
+        // menu = wx_classes.wxMenu.Create("&File", 0) -- the kwxLuaJIT factory takes the title and
+        // the style (wxmenu_gen.lua:31). The label is the menu's own title; a stock id is not used
+        // here -- the menu bar's append receives the label as the bar title.
+        code.Str("local ").NodeName().Str(" = wx_classes.wxMenu.Create(");
+        if (code.HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Comma().Str("0").EndFunction();
+        return true;
+    }
+
+    if (code.is_typescript())
+    {
+        // const menu = createWxMenuNew(createWxString("&File").ptr, 0)!
+        code.Str("const ").NodeName();
+        code.Str(" = createWxMenuNew(createWxString(");
+        if (code.HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Str(").ptr, 0)!").Str(code.get_traits().stmt_end);
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass().EndFunction();
 
     return true;
+}
+
+// ConstructionCode() emits only the constructor; AfterChildrenCode() appends the menu to its
+// parent and reads exactly these two properties (the stock id, or the label). The C++-only
+// context-menu binding of prop_context_menu is not emitted for the kwx languages, so it is
+// deliberately not listed.
+auto MenuGenerator::GetFfiHandledProps() const -> std::span<const GenEnum::PropName>
+{
+    static constexpr auto handled = std::to_array<GenEnum::PropName>({
+        prop_label,
+        prop_stock_id,
+    });
+    return handled;
 }
 
 bool MenuGenerator::AfterChildrenCode(Code& code)
@@ -42,6 +163,59 @@ bool MenuGenerator::AfterChildrenCode(Code& code)
     const GenType parent_type = parent->get_GenType();
     if (parent_type == type_menubar)
     {
+        if (code.is_julia())
+        {
+            // append(menubar, menu, "&File") -- receiver first, then the menu and the bar title
+            // (wxmenubar_gen.jl:44). A stock id is not used here -- the bar title comes from the
+            // menu's own label, which is what the wxMenuBar shows.
+            code.Str("append(").ParentName().Comma().NodeName().Comma();
+            code.QuotedString(prop_label).EndFunction();
+            return true;
+        }
+        if (code.is_rust())
+        {
+            // menubar.append(&menu, "&File"): MenuBar::append takes &impl WxMenu and the title
+            // (menu_bar.rs:85). A stock id is not used here -- the bar title comes from the menu's
+            // own label, which is what the wxMenuBar shows.
+            code.ParentName().Function("Append(").Str("&").NodeName().Comma();
+            code.QuotedString(prop_label).Str(")").Str(code.get_traits().stmt_end);
+            return true;
+        }
+        if (code.is_go())
+        {
+            // menubar.Append(menu.Ptr(), "&File"): the wrapper's menu append takes the
+            // wxMenu handle and the title string. A stock id is not used here -- the bar title
+            // comes from the menu's own label, which is what the wxMenuBar shows.
+            code.ParentName().Function("Append(").NodeName().Str(".Ptr()").Comma();
+            code.QuotedString(prop_label).EndFunction();
+            return true;
+        }
+        if (code.is_fortran())
+        {
+            // menu_index = wx_menu_bar_append(menubar, menu, "&File") -- wx_menu_bar_append is a
+            // function, so Fortran cannot discard its integer result (wx_menu_bar.f90:90). A stock
+            // id is not used here: the bar title is the menu's own label.
+            code.Str("menu_index = wx_menu_bar_append(").ParentName().Comma().NodeName().Comma();
+            code.QuotedString(prop_label).EndFunction();
+            return true;
+        }
+        if (code.is_typescript())
+        {
+            // menubar.Append(menu.ptr, createWxString("&File").ptr)
+            code.ParentName().Function("Append(").NodeName().Str(".ptr, createWxString(");
+            code.QuotedString(prop_label).Str(").ptr");
+            code.EndFunction();
+            return true;
+        }
+        if (code.is_luajit())
+        {
+            // menubar:Append(menu, "&File") -- the wrapper takes the menu wrapper and unwraps it
+            // itself (wxmenubar_gen.lua:52). A stock id is not used here: the bar title comes from
+            // the menu's own label, which is what the wxMenuBar shows.
+            code.ParentName().Function("Append(").NodeName().Comma();
+            code.QuotedString(prop_label).EndFunction();
+            return true;
+        }
         code.ParentName().Function("Append(").NodeName().Comma();
         if (node->as_string(prop_stock_id) != "none")
         {

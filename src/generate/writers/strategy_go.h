@@ -22,4 +22,10 @@ public:
 
     // wxButton → Button (Go uses package-qualified: wx.Button)
     [[nodiscard]] std::string MapClassName(std::string_view wx_class_name) override;
+
+    // Go: wxFrame -> Frame, NewFrame(...), receiver.Method(...)
+    [[nodiscard]] std::string ClassTypeName(std::string_view wx_class) override;
+    [[nodiscard]] std::string ConstructorName(std::string_view wx_class) override;
+    [[nodiscard]] std::string MethodCall(std::string_view receiver,
+                                         std::string_view method) override;
 };

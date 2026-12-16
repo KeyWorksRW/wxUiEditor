@@ -226,8 +226,7 @@ void NavigationPanel::OnProjectUpdated()
     {
         // New project, or nothing to restore: expand the project node and leave all of its
         // children collapsed.
-        if (const NodeTreeMap::iterator root_iter =
-                m_node_tree_map.find(Project.get_ProjectNode());
+        if (const NodeTreeMap::iterator root_iter = m_node_tree_map.find(Project.get_ProjectNode());
             root_iter != m_node_tree_map.end())
         {
             if (m_tree_ctrl->ItemHasChildren(root_iter->second))

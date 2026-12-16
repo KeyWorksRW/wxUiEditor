@@ -80,60 +80,6 @@ static wxue::string CommonArtEmbedBundleName(const EmbeddedImage* embed,
     return name;
 }
 
-std::string ApplyDebugTitlePrefix([[maybe_unused]] GenLang language, std::string_view title)
-{
-#if defined(_DEBUG)
-    // Test-harness aid: a Debug build gives every generated form a language-unique window title.
-    // XRC is a resource format rather than a runnable app, so it never gets a prefix.
-    if (title.empty() || language == GenLang::xrc || language == GenLang::xml ||
-        language == GenLang::none)
-    {
-        return std::string(title);
-    }
-
-    std::string_view lang_name {};
-    switch (language)
-    {
-        case GenLang::cplusplus:
-            lang_name = "C++";
-            break;
-        case GenLang::python:
-            lang_name = "Python";
-            break;
-        case GenLang::ruby:
-            lang_name = "Ruby";
-            break;
-        case GenLang::fortran:
-            lang_name = "Fortran";
-            break;
-        case GenLang::go:
-            lang_name = "GO";
-            break;
-        case GenLang::julia:
-            lang_name = "Julia";
-            break;
-        case GenLang::luajit:
-            lang_name = "LuaJIT";
-            break;
-        case GenLang::typescript:
-            lang_name = "TypeScript";
-            break;
-        case GenLang::rust:
-            lang_name = "Rust";
-            break;
-        default:
-            return std::string(title);
-    }
-
-    std::string prefixed_title(lang_name);
-    prefixed_title += ':';
-    prefixed_title += title;
-    return prefixed_title;
-#else
-    return std::string(title);
-#endif
-}
-
 wxue::string GenerateQuotedString(const wxue::string& str)
 {
     wxue::string code;

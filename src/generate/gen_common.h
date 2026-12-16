@@ -36,12 +36,6 @@ class FontProperty;
 // Will return "wxEmptyString" if prop_name is empty.
 wxue::string GenerateQuotedString(const wxue::string& str);
 
-// Returns a top-level form's title prefixed with the generating language ("Python:My Frame") in a
-// Debug build, so that windows from several generated apps are distinguishable on one desktop. In
-// a Release build, and for XRC (a resource format, not a runnable app), the title is returned
-// unchanged. An empty title is also returned unchanged rather than becoming a bare "Python:".
-[[nodiscard]] std::string ApplyDebugTitlePrefix(GenLang language, std::string_view title);
-
 // Insert a required include file into either src or hdr set (depending on prop_class_access)
 void InsertGeneratorInclude(Node* node, const std::string& include, std::set<std::string>& set_src,
                             std::set<std::string>& set_hdr);

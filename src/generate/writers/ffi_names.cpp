@@ -170,12 +170,18 @@ static std::string FfiLocalBaseName(const Node* node, GenLang language)
 }
 
 // True for the nodes whose emitted construction declares a wrapper local. A form is the enclosing
-// function, a menu item is appended straight to its menu, and a spacer/submenu emit no object of
-// their own -- reserving a name for them would rename an unrelated control for no reason.
-static bool EmitsFfiLocal(const Node* node)
+// function, a menu item is appended straight to its menu, and a spacer emits no object of its own
+// -- reserving a name for them would rename an unrelated control for no reason. A submenu is the
+// same for the C-family lanes, but the TypeScript branch of SubMenuGenerator::ConstructionCode()
+// declares a block-scoped wrapper local, so its name must be reserved like any other control.
+static bool EmitsFfiLocal(const Node* node, GenLang language)
 {
+    if (node->is_Gen(gen_submenu))
+    {
+        return language == GenLang::typescript;
+    }
     return !node->is_Form() && !node->is_Gen(gen_wxMenuItem) && !node->is_Gen(gen_separator) &&
-           !node->is_Gen(gen_spacer) && !node->is_Gen(gen_submenu);
+           !node->is_Gen(gen_spacer);
 }
 
 // Mirrors Node::GenerateUniqueNameFromBase(): strip trailing digits and one trailing '_', then
@@ -255,7 +261,7 @@ std::string FfiLocalName(const Node* node, GenLang language)
             return;
         }
 
-        if (current != form && EmitsFfiLocal(current))
+        if (current != form && EmitsFfiLocal(current, language))
         {
             used.insert(MakeUniqueFfiName(FfiLocalBaseName(current, language), used));
         }
@@ -370,16 +376,31 @@ std::string GetTypeScriptFormVar(Node* form)
     {
         return "dialog";
     }
+    if (form && form->is_Gen(gen_PanelForm))
+    {
+        return "panel";
+    }
     return "frame";
 }
 
 std::string GetTypeScriptParentRef(Node* child)
 {
     Node* parent = child ? child->get_Parent() : nullptr;
-    // A control inside a sizer is still parented to the container window, not the sizer.
+    // A control inside a sizer is still parented to the container window, not the sizer. The
+    // exception is a wxStaticBoxSizer: its children are parented to the static box the generator
+    // creates beside the sizer (`<sizer>_box`, see StaticBoxSizerGenerator::ConstructionCode).
+    const Node* static_box_sizer = nullptr;
     while (parent && parent->is_Sizer())
     {
+        if (static_box_sizer == nullptr && parent->is_Gen(gen_wxStaticBoxSizer))
+        {
+            static_box_sizer = parent;
+        }
         parent = parent->get_Parent();
+    }
+    if (static_box_sizer)
+    {
+        return FfiLocalName(static_box_sizer, GenLang::typescript) + "_box.ptr";
     }
     if (parent && parent->is_Form())
     {

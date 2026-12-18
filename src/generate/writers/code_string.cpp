@@ -6,9 +6,12 @@
 /////////////////////////////////////////////////////////////////////////////
 // CR: [06-29-2026]
 
+#include <algorithm>
+
 #include "code.h"
 
-#include "project_handler.h"  // ProjectHandler class
+#include "project_handler.h"             // ProjectHandler class
+#include "wxue_namespace/wxue_string.h"  // wxue::is_whitespace
 
 using namespace code;
 
@@ -16,6 +19,39 @@ Code& Code::as_string(PropName prop_name)
 {
     if (prop_name == prop_id)
     {
+        if (is_typescript())
+        {
+            // A node can carry an explicit numeric assignment (id="NAME=number"). The generated
+            // form has no header emitting the sample's constants, so TypeScript uses the number.
+            const std::string raw_id(m_node->as_string(prop_id));
+            if (const auto equal_pos = raw_id.find('='); equal_pos != std::string::npos)
+            {
+                std::string_view numeric(raw_id);
+                numeric.remove_prefix(equal_pos + 1);
+                while (!numeric.empty() && wxue::is_whitespace(numeric.front()))
+                {
+                    numeric.remove_prefix(1);
+                }
+                while (!numeric.empty() && wxue::is_whitespace(numeric.back()))
+                {
+                    numeric.remove_suffix(1);
+                }
+                const bool is_numeric =
+                    !numeric.empty() && std::ranges::all_of(numeric,
+                                                            [](char character)
+                                                            {
+                                                                return character >= '0' &&
+                                                                       character <= '9';
+                                                            });
+                if (is_numeric)
+                {
+                    CheckLineLength(numeric.size());
+                    *this += numeric;
+                    return *this;
+                }
+            }
+        }
+
         wxue::string result = m_node->get_PropId();
         CheckLineLength(result.size());
 

@@ -68,6 +68,10 @@ namespace gen_typescript_detail
         {
             return "wxPopupTransientWindow";
         }
+        if (form_node->is_Gen(gen_PanelForm))
+        {
+            return "wxPanel";
+        }
         return "wxFrame";
     }
 
@@ -344,13 +348,14 @@ void TypeScriptCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_t
                                GetLanguageIndentWithTabs(m_language));
     body_writer.Indent();
 
+    // The creation body -- including any embedded-image data constants -- is collected into
+    // body_writer so the imports can be assembled once the generated text is known.
+    WriteCode* const saved_source = m_source;
+    m_source = &body_writer;
     if (!m_embedded_images.empty())
     {
         WriteImageConstruction(code);
     }
-
-    WriteCode* const saved_source = m_source;
-    m_source = &body_writer;
     GenConstruction(m_form_node);
 
     // kwxTypeScript's Bind takes a native closure pointer, not a JavaScript function: build a
@@ -364,7 +369,7 @@ void TypeScriptCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_t
     // the frame table is the one shape a close handler can install for any form.
     const NodeEvent* close_event = m_form_node->get_Event("wxEVT_CLOSE_WINDOW");
     std::string close_handler;
-    if (close_event)
+    if (close_event != nullptr && !close_event->get_value().empty())
     {
         close_handler = "on" + info.pascal_name + "Close";
         body_writer.writeLine(
@@ -374,9 +379,12 @@ void TypeScriptCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_t
         body_writer.writeLine("exitMainLoop();");
         body_writer.Unindent();
         body_writer.writeLine("});");
-        body_writer.writeLine("const closeClosure = createWxClosure(closeCallback.pointer, null)!");
+        const wxue::string_view stmt_end = code.get_traits().stmt_end;
+        body_writer.writeLine(
+            wxue::string("const closeClosure = createWxClosure(closeCallback.pointer, null)!")
+            << stmt_end);
         body_writer.writeLine(wxue::string(form_var) << ".Bind(ID_ANY, ID_ANY, EVT_CLOSE_WINDOW, "
-                                                     << "closeClosure.ptr)");
+                                                     << "closeClosure.ptr)" << stmt_end);
     }
     m_source = saved_source;
 

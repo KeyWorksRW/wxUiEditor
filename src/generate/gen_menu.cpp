@@ -114,18 +114,15 @@ bool MenuGenerator::ConstructionCode(Code& code)
 
     if (code.is_typescript())
     {
-        // const menu = createWxMenuNew(createWxString("&File").ptr, 0)!
+        // const menu = createWxMenuNew(createWxString("").ptr, 0)!
+        // The constructor title must stay empty: the label is passed to menubar.Append() in
+        // AfterChildrenCode(). On MSW, wxMenu::Init()/SetTitle() inserts a bold wxID_NONE popup
+        // item plus separator for a non-empty title, and wxMenuBar::Append() calls the base
+        // SetTitle() setter (wxWidgets src/msw/menu.cpp:127-145, 751-798, 1201-1232), so a
+        // non-empty title would duplicate the menu label inside the popup.
         code.Str("const ").NodeName();
-        code.Str(" = createWxMenuNew(createWxString(");
-        if (code.HasValue(prop_label))
-        {
-            code.QuotedString(prop_label);
-        }
-        else
-        {
-            code.Str("\"\"");
-        }
-        code.Str(").ptr, 0)!").Str(code.get_traits().stmt_end);
+        code.Str(" = createWxMenuNew(createWxString(\"\").ptr, 0)!")
+            .Str(code.get_traits().stmt_end);
         return true;
     }
 

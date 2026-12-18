@@ -458,11 +458,30 @@ static std::string BuildTypeScriptSizerFlags(Node* item, bool& has_border)
     }
     if (item->HasValue(prop_flags))
     {
-        if (!flags.empty())
+        // kwxTypeScript exports SHAPED but no FIXED_MINSIZE constant (kwx_constants_gen.ts), and
+        // the sizer calls take a plain numeric flag (wxSizer_gen.ts:105). Translate that one token
+        // to its wxWidgets mask (wx/defs.h: wxFIXED_MINSIZE = 0x8000) and let Code::Add() handle
+        // the rest.
+        const wxue::ViewVector parts(item->as_string(prop_flags), "|", wxue::TRIM::both);
+        for (const auto& part: parts)
         {
-            flags.Str(" | ");
+            if (part.empty())
+            {
+                continue;
+            }
+            if (!flags.empty())
+            {
+                flags.Str(" | ");
+            }
+            if (part.is_sameas("wxFIXED_MINSIZE"))
+            {
+                flags.Str("0x8000");
+            }
+            else
+            {
+                flags.Add(part);
+            }
         }
-        flags.Add(item->as_string(prop_flags));
     }
     has_border = item->HasValue(prop_borders) && !item->as_string(prop_borders).empty();
     if (has_border)

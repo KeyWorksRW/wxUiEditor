@@ -7,6 +7,7 @@
 
 #include <wx/panel.h>  // Base header for wxPanel
 
+#include "ffi_names.h"      // GetTypeScriptParentRef
 #include "gen_common.h"     // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"  // Common XRC generating functions
 #include "node.h"           // Node class
@@ -27,6 +28,30 @@ wxObject* PanelGenerator::CreateMockup(Node* node, wxObject* parent)
 
 bool PanelGenerator::ConstructionCode(Code& code)
 {
+    if (code.is_typescript())
+    {
+        // const panel = createWxPanel(frame.ptr, ID_ANY, -1, -1, -1, -1, 0)!;
+        // (wxPanel_gen.ts:52)
+        code.Str("const ")
+            .NodeName()
+            .Str(" = ")
+            .Str(GetTypeScriptFactoryName("wxPanel"))
+            .Str("(")
+            .Str(GetTypeScriptParentRef(code.node()))
+            .Str(", ");
+        if (code.HasValue(prop_id))
+        {
+            code.Add(prop_id);
+        }
+        else
+        {
+            code.Add("wxID_ANY");
+        }
+        GenTypeScriptWindowPosSizeStyleArgs(code, "0");
+        code.Str(")!").Str(code.get_traits().stmt_end);
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass().ValidParentName();
     if (code.IsDefaultPosSizeFlags() && code.IsEqualTo(prop_id, "wxID_ANY"))
     {

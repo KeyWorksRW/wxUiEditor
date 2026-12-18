@@ -16,7 +16,7 @@
 #include "utils.h"                              // Miscellaneous utilities
 #include "wxue_namespace/wxue_string_vector.h"  // wxue::StringVector
 
-Code& Code::Bundle(const wxue::string& description, const wxSize& svg_size_def)
+Code& Code::Bundle(const wxue::string& description, const wxSize& svg_size_def, bool get_bitmap)
 {
     if (description.empty())
     {
@@ -27,7 +27,7 @@ Code& Code::Bundle(const wxue::string& description, const wxSize& svg_size_def)
     wxue::StringVector parts(description, BMP_PROP_SEPARATOR, wxue::TRIM::both);
     if (parts[IndexType].contains("SVG"))
     {
-        GenerateBundleParameter(parts, false, svg_size_def);
+        GenerateBundleParameter(parts, get_bitmap, svg_size_def);
     }
 
     else
@@ -45,7 +45,16 @@ Code& Code::Bundle(const wxue::string& description, const wxSize& svg_size_def)
             default:
                 if (is_ffi())
                 {
-                    BundleFfi(parts);
+                    if (get_bitmap)
+                    {
+                        // FFI bitmap decoding is expressed as a single GenerateBundleParameter()
+                        // expression; only the Art/Embed/XPM kinds need the bitmap variant.
+                        GenerateBundleParameter(parts, true, svg_size_def);
+                    }
+                    else
+                    {
+                        BundleFfi(parts);
+                    }
                 }
                 break;
         }
@@ -54,9 +63,9 @@ Code& Code::Bundle(const wxue::string& description, const wxSize& svg_size_def)
     return *this;
 }
 
-Code& Code::Bundle(GenEnum::PropName prop, const wxSize& svg_size_def)
+Code& Code::Bundle(GenEnum::PropName prop, const wxSize& svg_size_def, bool get_bitmap)
 {
-    return Bundle(m_node->as_string(prop), svg_size_def);
+    return Bundle(m_node->as_string(prop), svg_size_def, get_bitmap);
 }
 
 void Code::BundlePython(const wxue::StringVector& parts)

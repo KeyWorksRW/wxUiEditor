@@ -8,6 +8,7 @@
 
 #include <wx/panel.h>  // Base header for wxPanel
 
+#include "ffi_names.h"      // GetTypeScriptFormVar
 #include "gen_base.h"       // BaseCodeGenerator -- Generate Src and Hdr files for Base Class
 #include "gen_common.h"     // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"  // Common XRC generating functions
@@ -93,6 +94,27 @@ bool PanelFormGenerator::ConstructionCode(Code& code)
         code.Unindent();
         code.Eol() += "wx.Panel.__init__(self)";
     }
+    else if (code.is_typescript())
+    {
+        // const panel = createWxPanel(parent, ID_ANY, -1, -1, -1, -1, 0)!;
+        // (wxPanel_gen.ts:52). The returned TypeScript factory takes the form's panel as its
+        // parent, matching GetTypeScriptFormVar().
+        code.Str("const ")
+            .Str(GetTypeScriptFormVar(code.node()))
+            .Str(" = ")
+            .Str(GetTypeScriptFactoryName("wxPanel"))
+            .Str("(parent, ");
+        if (code.HasValue(prop_id))
+        {
+            code.Add(prop_id);
+        }
+        else
+        {
+            code.Add("wxID_ANY");
+        }
+        GenTypeScriptWindowPosSizeStyleArgs(code, "0", false);
+        code.Str(")!").Str(code.get_traits().stmt_end);
+    }
     else if (code.is_ruby())
     {
         code.Add("class ").NodeName().Add(" < Wx::Panel").Eol();
@@ -157,7 +179,17 @@ bool PanelFormGenerator::SettingsCode(Code& code)
 {
     if (!code.node()->is_PropValue(prop_variant, "normal"))
     {
-        code.Eol(eol_if_empty).FormFunction("SetWindowVariant(");
+        const std::string variant_target =
+            code.is_typescript() ? GetTypeScriptFormVar(code.node()) : std::string();
+        if (code.is_typescript())
+        {
+            // The wrapper member is on the panel local, not an unqualified method.
+            code.Eol(eol_if_empty).Str(variant_target).Str(".SetWindowVariant(");
+        }
+        else
+        {
+            code.Eol(eol_if_empty).FormFunction("SetWindowVariant(");
+        }
         if (code.node()->is_PropValue(prop_variant, "small"))
         {
             code.Add("wxWINDOW_VARIANT_SMALL");
@@ -174,7 +206,12 @@ bool PanelFormGenerator::SettingsCode(Code& code)
         code.EndFunction();
     }
 
-    if (code.is_cpp())
+    if (code.is_typescript())
+    {
+        // The TypeScript factory has already created the panel; no Create()/super() follows.
+        code.Eol(eol_if_needed);
+    }
+    else if (code.is_cpp())
     {
         code.Eol(eol_if_needed) += "if (!";
         if (code.node()->HasValue(prop_subclass))
@@ -241,6 +278,67 @@ bool PanelFormGenerator::AfterChildrenCode(Code& code)
     const wxSize min_size = form->as_wxSize(prop_minimum_size);
     const wxSize max_size = form->as_wxSize(prop_maximum_size);
     const wxSize size = form->as_wxSize(prop_size);
+
+    if (code.is_typescript())
+    {
+        // kwxTypeScript attaches the panel's first sizer with Window.SetSizer(sizer, deleteOld)
+        // or SetSizerAndFit(sizer, deleteOld) and sets min/max size as two integers
+        // (wxWindow_gen.ts:1312/1316/1320/1324).
+        const std::string form_var = GetTypeScriptFormVar(code.node());
+        if (!form_sizer)
+        {
+            if (min_size != wxDefaultSize)
+            {
+                code.Eol()
+                    .Str(form_var)
+                    .Str(".SetMinSize(")
+                    .itoa(min_size.x)
+                    .Comma()
+                    .itoa(min_size.y)
+                    .EndFunction();
+            }
+            if (max_size != wxDefaultSize)
+            {
+                code.Eol()
+                    .Str(form_var)
+                    .Str(".SetMaxSize(")
+                    .itoa(max_size.x)
+                    .Comma()
+                    .itoa(max_size.y)
+                    .EndFunction();
+            }
+            return true;
+        }
+
+        if (min_size != wxDefaultSize)
+        {
+            code.Eol()
+                .Str(form_var)
+                .Str(".SetMinSize(")
+                .itoa(min_size.x)
+                .Comma()
+                .itoa(min_size.y)
+                .EndFunction();
+        }
+        if (max_size != wxDefaultSize)
+        {
+            code.Eol()
+                .Str(form_var)
+                .Str(".SetMaxSize(")
+                .itoa(max_size.x)
+                .Comma()
+                .itoa(max_size.y)
+                .EndFunction();
+        }
+        const bool use_fit = size == wxDefaultSize;
+        code.Eol()
+            .Str(form_var)
+            .Str(use_fit ? ".SetSizerAndFit(" : ".SetSizer(")
+            .NodeName(form_sizer)
+            .Str(".ptr, true")
+            .EndFunction();
+        return true;
+    }
 
     if (!form_sizer)
     {

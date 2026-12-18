@@ -8,6 +8,8 @@
 
 #include <wx/artprov.h>
 #include <wx/file.h>
+#include <wx/mstream.h>
+#include <wx/zstream.h>
 
 #include <array>
 #include <format>
@@ -55,6 +57,74 @@ constexpr size_t BASE64_OUTPUT_GROUP = 4;
 
 // Default SVG fallback size when the SVG has no intrinsic dimensions recorded
 constexpr int FFI_DEFAULT_IMG_SIZE = 32;
+
+// Name of the base64 data constant for an embedded image. TypeScript prefixes the name so the
+// generated local is never mistaken for a kwx import by CollectImportNames() (the array name
+// derives from the filename and commonly starts with "wx").
+static wxue::string FfiBase64ConstantName(const EmbeddedImage* embed, GenLang language)
+{
+    wxue::string name;
+    if (language == GenLang::typescript)
+    {
+        name << "img_";
+    }
+    name << embed->base_image().array_name << "_b64";
+    return name;
+}
+
+// Name of the uncompressed SVG text constant for a TypeScript embedded SVG. The TypeScript path
+// passes raw SVG text to wxBitmapBundle_FromSVG() because kwxFFI's base64 SVG helper only
+// gunzips while wxUiEditor stores the SVG data zlib-compressed.
+static wxue::string FfiSvgConstantName(const EmbeddedImage* embed, GenLang language)
+{
+    wxue::string name;
+    if (language == GenLang::typescript)
+    {
+        name << "img_";
+    }
+    name << embed->base_image().array_name << "_svg";
+    return name;
+}
+
+// Decompresses the zlib-compressed SVG text stored in an embedded SVG image. Returns an empty
+// string when the embedded array does not contain valid compressed SVG text.
+static wxue::string DecompressEmbeddedSvg(const ImageInfo& image)
+{
+    const size_t compressed_size = static_cast<size_t>(image.array_size & ARRAY_SIZE_MASK);
+    const size_t original_size = static_cast<size_t>(image.array_size >> SVG_SIZE_SHIFT);
+    if (compressed_size == 0 || original_size == 0 || image.array_data.empty())
+    {
+        return {};
+    }
+
+    std::vector<char> buffer(original_size);
+    wxMemoryInputStream stream_in(image.array_data.data(), compressed_size);
+    wxZlibInputStream zlib_strm(stream_in);
+    const size_t bytes_read = zlib_strm.Read(buffer.data(), original_size).LastRead();
+    if (bytes_read == 0)
+    {
+        return {};
+    }
+
+    wxue::string svg_text(buffer.data(), bytes_read);
+    while (!svg_text.empty() && svg_text.back() == '\0')
+    {
+        svg_text.pop_back();
+    }
+    return svg_text;
+}
+
+// Converts the kwxFFI constant function name ffi_bitmap_type_name() returns
+// ("expwxBITMAP_TYPE_PNG()") into the bare constant name the TypeScript bindings export
+// ("BITMAP_TYPE_PNG").
+static wxue::string ffi_bitmap_type_ts(const wxue::string& bitmap_type)
+{
+    if (bitmap_type.starts_with("expwx") && bitmap_type.ends_with("()"))
+    {
+        return bitmap_type.substr(5, bitmap_type.size() - 7);
+    }
+    return bitmap_type;
+}
 
 // Caches the contents of the project's common_art_header file. Only read when the
 // property value changes, so repeated checks during code generation don't re-read the
@@ -302,6 +372,7 @@ void BaseCodeGenerator::WriteImageConstruction(Code& code)
     code.clear();
 
     bool is_namespace_written = false;
+    bool image_handlers_emitted = false;
     // -12 to account for 8 indent + max 3 chars for number + comma
     const size_t cpp_line_length = (Project.as_size_t(prop_cpp_line_length) > 12) ?
                                        Project.as_size_t(prop_cpp_line_length) - 12 :
@@ -310,8 +381,10 @@ void BaseCodeGenerator::WriteImageConstruction(Code& code)
     for (const auto* iter_array: m_embedded_images)
     {
         // The images form contains global images, so no need to generate code for them here.
-        // if (iter_array->get_Form() == images_form)
-        if (iter_array->get_Form() != m_form_node)
+        // TypeScript has no generated images module, so an image declared in the Images form is
+        // emitted into each form that references it.
+        const bool is_images_form = iter_array->get_Form()->is_Gen(gen_Images);
+        if (iter_array->get_Form() != m_form_node && !(code.is_typescript() && is_images_form))
         {
             continue;
         }
@@ -438,15 +511,54 @@ void BaseCodeGenerator::WriteImageConstruction(Code& code)
         }
         else if (code.is_ffi())
         {
-            if (iter_array->get_Form()->is_Gen(gen_Images))
+            if (iter_array->get_Form()->is_Gen(gen_Images) && !code.is_typescript())
             {
                 continue;
+            }
+
+            if (code.is_typescript() && iter_array->base_image().type == wxBITMAP_TYPE_SVG)
+            {
+                // kwxFFI's wxBitmapBundle_CreateFromSVGBase64() only gunzips, while wxUiEditor
+                // stores SVG data zlib-compressed. Emit the decompressed SVG text and call
+                // wxBitmapBundle_FromSVG(), which accepts NUL-terminated text.
+                if (!iter_array->base_image().filename.empty())
+                {
+                    code.Eol()
+                        .Str(GetLanguageTraits(m_language)->line_comment)
+                        .Str(iter_array->base_image().filename);
+                    m_source->writeLine(code);
+                    code.clear();
+                }
+                const wxue::string svg_name = FfiSvgConstantName(iter_array, m_language);
+                const wxue::string svg_text = DecompressEmbeddedSvg(iter_array->base_image());
+                code.Str("const ").Str(svg_name).Str(" = new TextEncoder().encode(");
+                code.QuotedString(svg_text);
+                // Turn the closing quote into a NUL escape so the native FromSVG(const char*)
+                // sees a terminated string.
+                if (!code.empty() && code.back() == '"')
+                {
+                    code.pop_back();
+                    code.Str("\\0\"");
+                }
+                code.Str(");");
+                m_source->writeLine(code);
+                code.clear();
+                m_source->writeLine();
+                continue;
+            }
+
+            if (code.is_typescript() && !image_handlers_emitted)
+            {
+                // Decoding embedded raster images needs the standard image handlers installed.
+                m_source->writeLine(wxue::string_view("wxInitAllImageHandlers();"));
+                m_source->writeLine();
+                image_handlers_emitted = true;
             }
 
             // Base64 constant for FFI languages. The decode + apply happens later in
             // GenerateSVGBundle / GenerateEmbedBundle / GenerateXpmBitmap, which reference
             // this constant by name (`<array_name>_b64`).
-            const wxue::string b64_name = iter_array->base_image().array_name + "_b64";
+            const wxue::string b64_name = FfiBase64ConstantName(iter_array, m_language);
 
             if (!iter_array->base_image().filename.empty())
             {
@@ -481,7 +593,9 @@ void BaseCodeGenerator::WriteImageConstruction(Code& code)
             }
             else if (code.is_typescript())
             {
-                code.Eol().Str("const ").Str(b64_name).Str(" = ");
+                // The generated form passes the data as a byte array so pointerOf() can hand the
+                // native call a Pointer (kwx/platform). TextEncoder encodes the base64 ASCII.
+                deferred_header = "const " + std::string(b64_name) + " = new TextEncoder().encode(";
                 suffix_to_strip = " +";
             }
             else if (code.is_rust())
@@ -510,6 +624,10 @@ void BaseCodeGenerator::WriteImageConstruction(Code& code)
                 if (!suffix_to_strip.empty() && encoded.back().ends_with(suffix_to_strip))
                 {
                     encoded.back().erase(encoded.back().size() - suffix_to_strip.size());
+                    if (code.is_typescript())
+                    {
+                        encoded.back() += ");";
+                    }
                 }
 
                 // Rust: close the concat!(...) invocation on the final literal line. The
@@ -536,7 +654,8 @@ void BaseCodeGenerator::WriteImageConstruction(Code& code)
                 }
                 if (encoded.empty())
                 {
-                    m_source->writeLine(deferred_header + "\"\"");
+                    m_source->writeLine(deferred_header +
+                                        (code.is_typescript() ? "\"\");" : "\"\""));
                 }
                 else
                 {
@@ -884,7 +1003,7 @@ void Code::GenerateSVGBundle(const wxue::StringVector& parts, bool get_bitmap,
         // The embedded SVG is stored as gzip-compressed array_data, base64-encoded to
         // <array_name>_b64. kwxFFI's wxBitmapBundle_CreateFromSVGBase64() base64-decodes,
         // gzip-decompresses, and builds the vector bundle.
-        const wxue::string b64_name = embed->base_image().array_name + "_b64";
+        const wxue::string b64_name = FfiBase64ConstantName(embed, m_language);
         const int default_w = (svg_size.x > 0) ? svg_size.x : FFI_DEFAULT_IMG_SIZE;
         const int default_h = (svg_size.y > 0) ? svg_size.y : FFI_DEFAULT_IMG_SIZE;
 
@@ -932,15 +1051,22 @@ void Code::GenerateSVGBundle(const wxue::StringVector& parts, bool get_bitmap,
         }
         else if (is_typescript())
         {
-            Str("kwx.wxBitmapBundle_CreateFromSVGBase64(")
-                .Str("getPtr(")
-                .Str(b64_name)
-                .Str("), BigInt(len(")
-                .Str(b64_name)
-                .Str(")), ")
+            const wxue::string svg_name = FfiSvgConstantName(embed, m_language);
+            Str("wxBitmapBundle_FromSVG(pointerOf(")
+                .Str(svg_name)
+                .Str("), ")
                 .itoa(default_w)
                 .Str(", ")
-                .itoa(default_h) += ")";
+                .itoa(default_h)
+                .Str(")!");
+            if (get_bitmap)
+            {
+                Str(".GetBitmap(").itoa(default_w).Str(", ").itoa(default_h).Str(")!.ptr");
+            }
+            else
+            {
+                Str(".ptr");
+            }
         }
         return;
     }
@@ -1073,6 +1199,11 @@ void Code::GenerateARTBundle(const wxue::StringVector& parts, bool get_bitmap)
             .Comma()
             .itoa(height)
             .Str(m_language == GenLang::typescript ? ")!" : ")");
+        if (m_language == GenLang::typescript && get_bitmap)
+        {
+            // The bitmap variant returns wxBitmap | null, so the caller needs the native pointer.
+            Str(".ptr");
+        }
         return;
     }
 
@@ -1224,8 +1355,13 @@ void Code::GenerateEmbedBundle(const wxue::StringVector& parts, bool get_bitmap)
         // a value type that wxWidgets copies into the widget setter. Emitting a full
         // wxBitmapBundleBuilder sequence would require statement-level code, which does not
         // fit the inline expression model used by GenerateBundleParameter.
-        const wxue::string b64_name = embed->base_image().array_name + "_b64";
+        const wxue::string b64_name = FfiBase64ConstantName(embed, m_language);
         const wxue::string bitmap_type = ffi_bitmap_type_name(embed->base_image().type);
+        if (get_bitmap)
+        {
+            EmitFfiBitmapFromBase64(b64_name, bitmap_type);
+            return;
+        }
         EmitFfiBundleFromBase64(b64_name, bitmap_type);
         return;
     }
@@ -1489,12 +1625,13 @@ void Code::EmitFfiBundleFromBase64(const wxue::string& b64_name, const wxue::str
     }
     else if (is_typescript())
     {
-        Str("kwx.wxBitmapBundle_CreateFromBase64(getPtr(")
+        Str("createWxBitmapBundleFromBase64(pointerOf(")
             .Str(b64_name)
-            .Str("), BigInt(len(")
+            .Str("), BigInt(")
             .Str(b64_name)
-            .Str(")), ")
-            .Str(bitmap_type) += ")";
+            .Str(".length), ")
+            .Str(ffi_bitmap_type_ts(bitmap_type))
+            .Str(")!.ptr");
     }
 }
 
@@ -1533,12 +1670,13 @@ void Code::EmitFfiBitmapFromBase64(const wxue::string& b64_name, const wxue::str
     }
     else if (is_typescript())
     {
-        Str("kwx.wxBitmap_CreateFromBase64(getPtr(")
+        Str("createWxBitmapFromBase64(pointerOf(")
             .Str(b64_name)
-            .Str("), BigInt(len(")
+            .Str("), BigInt(")
             .Str(b64_name)
-            .Str(")), ")
-            .Str(bitmap_type) += ")";
+            .Str(".length), ")
+            .Str(ffi_bitmap_type_ts(bitmap_type))
+            .Str(")!.ptr");
     }
 }
 
@@ -1595,7 +1733,7 @@ void Code::GenerateXpmBitmap(const wxue::StringVector& parts, bool /* get_bitmap
         // base64 constant stays readable.
         if (EmbeddedImage* embed = ProjectImages.GetEmbeddedImage(parts[IndexImage]); embed)
         {
-            const wxue::string b64_name = embed->base_image().array_name + "_b64";
+            const wxue::string b64_name = FfiBase64ConstantName(embed, m_language);
             const wxue::string bitmap_type = ffi_bitmap_type_name(embed->base_image().type);
             EmitFfiBitmapFromBase64(b64_name, bitmap_type);
         }

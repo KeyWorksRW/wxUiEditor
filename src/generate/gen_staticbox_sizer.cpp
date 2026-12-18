@@ -11,11 +11,11 @@
 
 #include "gen_staticbox_sizer.h"
 
-#include "ffi_names.h"                   // FfiLocalName
-#include "gen_common.h"                  // GeneratorLibrary -- Generator classes
-#include "gen_xrc_utils.h"               // Common XRC generating functions
-#include "mockup_parent.h"               // Top-level MockUp Parent window
-#include "node.h"                        // Node class
+#include "ffi_names.h"      // FfiLocalName, GetTypeScriptFormVar, GetTypeScriptParentRef
+#include "gen_common.h"     // GeneratorLibrary -- Generator classes
+#include "gen_xrc_utils.h"  // Common XRC generating functions
+#include "mockup_parent.h"  // Top-level MockUp Parent window
+#include "node.h"           // Node class
 #include "wxue_namespace/wxue_string.h"  // wxue::string
 
 #include "pugixml.hpp"  // xml read/write/create/process
@@ -50,6 +50,51 @@ wxObject* StaticBoxSizerGenerator::CreateMockup(Node* node, wxObject* parent)
 bool StaticBoxSizerGenerator::ConstructionCode(Code& code)
 {
     const Node* node = code.node();
+
+    if (code.is_typescript())
+    {
+        // createWxStaticBoxSizer takes the wxStaticBox handle (wxStaticBoxSizer_gen.ts:48), so
+        // the box is created first and parented to the same window the sizer would have used.
+        // The generated box local is `<sizer>_box`, which GetTypeScriptParentRef() returns for
+        // the sizer's child controls.
+        const std::string sizer_name = FfiLocalName(node, GenLang::typescript);
+        const std::string box_name = sizer_name + "_box";
+        code.Str("const ")
+            .Str(box_name)
+            .Str(" = ")
+            .Str(GetTypeScriptFactoryName("wxStaticBox"))
+            .Str("(")
+            .Str(GetTypeScriptParentRef(code.node()))
+            .Comma()
+            .Add("wxID_ANY")
+            .Str(", createWxString(")
+            .QuotedString(prop_label)
+            .Str(").ptr, -1, -1, -1, -1, 0)!")
+            .Str(code.get_traits().stmt_end);
+        code.Eol()
+            .Str("const ")
+            .Str(sizer_name)
+            .Str(" = ")
+            .Str(GetTypeScriptFactoryName("wxStaticBoxSizer"))
+            .Str("(")
+            .Str(box_name)
+            .Str(".ptr, ")
+            .Add(prop_orientation)
+            .Str(")!")
+            .Str(code.get_traits().stmt_end);
+        if (code.HasValue(prop_minimum_size))
+        {
+            const wxSize min_size = node->as_wxSize(prop_minimum_size);
+            code.Eol()
+                .Str(sizer_name)
+                .Str(".SetMinSize(")
+                .itoa(min_size.x)
+                .Comma()
+                .itoa(min_size.y)
+                .EndFunction();
+        }
+        return true;
+    }
 
     wxue::string parent_name(code.get_traits().self_reference);
     if (!node->get_Parent()->is_Form())
@@ -117,6 +162,20 @@ bool StaticBoxSizerGenerator::ConstructionCode(Code& code)
 
 bool StaticBoxSizerGenerator::SettingsCode(Code& code)
 {
+    if (code.is_typescript())
+    {
+        const std::string box_name = FfiLocalName(code.node(), GenLang::typescript) + "_box";
+        if (code.IsTrue(prop_disabled))
+        {
+            code.Eol().Str(box_name).Str(".Enable(false)").Str(code.get_traits().stmt_end);
+        }
+        if (code.IsTrue(prop_hidden))
+        {
+            code.Eol().Str(box_name).Str(".Show(false)").Str(code.get_traits().stmt_end);
+        }
+        return true;
+    }
+
     if (code.IsTrue(prop_disabled))
     {
         code.NodeName().Function("GetStaticBox()->Enable(").False().EndFunction();
@@ -140,6 +199,23 @@ bool StaticBoxSizerGenerator::AfterChildrenCode(Code& code)
         if (parent->is_Gen(gen_wxRibbonPanel))
         {
             code.ParentName().Function("SetSizerAndFit(").NodeName().EndFunction();
+        }
+        else if (code.is_typescript())
+        {
+            // Attach through the wrapper Window.SetSizer/SetSizerAndFit(sizer, deleteOld).
+            const std::string owner = get_ParentName(code.node(), code.get_language()) == "this" ?
+                                          GetTypeScriptFormVar(code.node()->get_Form()) :
+                                          FfiLocalName(parent, GenLang::typescript);
+            const bool use_fit =
+                parent->as_wxSize(prop_size) == wxDefaultSize &&
+                (!parent->is_Type(type_frame_form) || !parent->HasProp(prop_set_sizer_and_fit) ||
+                 parent->as_bool(prop_set_sizer_and_fit));
+            code.Eol()
+                .Str(owner)
+                .Str(use_fit ? ".SetSizerAndFit(" : ".SetSizer(")
+                .NodeName()
+                .Str(".ptr, true")
+                .EndFunction();
         }
         else
         {

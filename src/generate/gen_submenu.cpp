@@ -19,6 +19,21 @@
 
 bool SubMenuGenerator::ConstructionCode(Code& code)
 {
+    if (code.is_typescript())
+    {
+        // const submenu = createWxMenuNew(createWxString("").ptr, 0)!
+        // (wxMenu_gen.ts:465) -- the same factory the wxMenu generator uses. The constructor
+        // title must stay empty: the label is passed to AppendSubMenu()/AppendSub() in
+        // AfterChildrenCode(). On MSW, wxMenu::Init()/SetTitle() inserts a bold wxID_NONE popup
+        // item plus separator for a non-empty title (wxWidgets src/msw/menu.cpp:127-145,
+        // 751-798), so a non-empty title would duplicate the submenu label inside its popup.
+        code.Str("const ")
+            .NodeName()
+            .Str(" = createWxMenuNew(createWxString(\"\").ptr, 0)!")
+            .Str(code.get_traits().stmt_end);
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass(false, "wxMenu").EndFunction();
 
     return true;
@@ -50,6 +65,36 @@ bool SubMenuGenerator::AfterChildrenCode(Code& code)
     // non-empty, and the property's default is the non-empty string "wxID_ANY".
     const wxue::string id_value = node->as_string(prop_id);
     const bool has_id = !id_value.empty() && !id_value.is_sameas("wxID_ANY", wxue::CASE::either);
+
+    if (code.is_typescript())
+    {
+        // menu.AppendSubMenu(submenu.ptr, createWxString("&Sub").ptr, createWxString("").ptr)
+        // (wxMenu_gen.ts:26) or, when an id is set, the id-taking
+        // menu.AppendSub(id, createWxString("&Sub").ptr, submenu.ptr, createWxString("").ptr)
+        // (wxMenu_gen.ts:130). wxMenu declares no Append(id, label, submenu) overload.
+        if (node->get_Parent() != nullptr && node->get_Parent()->is_Gen(gen_PopupMenu))
+        {
+            code.FormFunction(has_id ? "AppendSub(" : "AppendSubMenu(");
+        }
+        else
+        {
+            code.ParentName().Function(has_id ? "AppendSub(" : "AppendSubMenu(");
+        }
+        if (has_id)
+        {
+            code.Str(id_value).Str(", createWxString(");
+            code.QuotedString(prop_label);
+            code.Str(").ptr, ").NodeName().Str(".ptr, createWxString(\"\").ptr");
+        }
+        else
+        {
+            code.NodeName().Str(".ptr, createWxString(");
+            code.QuotedString(prop_label);
+            code.Str(").ptr, createWxString(\"\").ptr");
+        }
+        code.EndFunction();
+        return true;
+    }
 
     if (node->get_Parent() != nullptr && node->get_Parent()->is_Gen(gen_PopupMenu))
     {

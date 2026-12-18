@@ -7,6 +7,7 @@
 
 #include <wx/scrolwin.h>  // wxScrolledWindow, wxScrolledControl and wxScrollHelper
 
+#include "ffi_names.h"                   // GetTypeScriptParentRef
 #include "gen_common.h"                  // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"               // Common XRC generating functions
 #include "node.h"                        // Node class
@@ -36,6 +37,24 @@ bool ScrolledCanvasGenerator::ConstructionCode(Code& code)
         code.AddAuto().NodeName().Str(" = new wxScrolledCanvas(");
         code.ValidParentName().Comma().as_string(prop_id);
         code.PosSizeFlags();
+    }
+    else if (code.is_typescript())
+    {
+        // No createWxScrolledCanvas factory exists; wrapWxScrolledCanvas wraps a raw Pointer.
+        // createWxScrolledWindow is the closest factory the binding declares
+        // (wxScrolledWindow_gen.ts:150).
+        code.Str("const ").NodeName().Str(" = wrapWxScrolledCanvas(createWxScrolledWindow(");
+        code.Str(GetTypeScriptParentRef(code.node())).Str(", ");
+        if (code.HasValue(prop_id))
+        {
+            code.Add(prop_id);
+        }
+        else
+        {
+            code.Add("wxID_ANY");
+        }
+        GenTypeScriptWindowPosSizeStyleArgs(code, "0", false);
+        code.Str("))!").Str(code.get_traits().stmt_end);
     }
     else
     {
@@ -111,6 +130,28 @@ bool ScrolledWindowGenerator::ConstructionCode(Code& code)
         code.AddAuto().NodeName().Str(" = new wxScrolledWindow(");
         code.ValidParentName().Comma().as_string(prop_id);
         code.PosSizeFlags();
+    }
+    else if (code.is_typescript())
+    {
+        // const scroll_panel = createWxScrolledWindow(frame.ptr, ID_ANY, -1, -1, -1, -1, 0)!
+        // (wxScrolledWindow_gen.ts:150).
+        code.Str("const ")
+            .NodeName()
+            .Str(" = ")
+            .Str(GetTypeScriptFactoryName("wxScrolledWindow"))
+            .Str("(")
+            .Str(GetTypeScriptParentRef(code.node()))
+            .Str(", ");
+        if (code.HasValue(prop_id))
+        {
+            code.Add(prop_id);
+        }
+        else
+        {
+            code.Add("wxID_ANY");
+        }
+        GenTypeScriptWindowPosSizeStyleArgs(code, "0", false);
+        code.Str(")!").Str(code.get_traits().stmt_end);
     }
     else
     {

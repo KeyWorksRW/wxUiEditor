@@ -634,7 +634,13 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
         }
 
         // menu.Append(ID_ANY, createWxString("label").ptr, createWxString("").ptr, false)
-        code.Function("Append(");
+        // Radio and check items use the dedicated AppendRadioItem/AppendCheckItem overloads
+        // (wxMenu_gen.ts:365/378) so the item carries the right kind.
+        const bool is_check_kind = node->as_string(prop_kind) == "wxITEM_CHECK" ||
+                                   node->as_string(prop_kind) == "wxITEM_RADIO";
+        code.Function(node->as_string(prop_kind) == "wxITEM_CHECK" ? "AppendCheckItem(" :
+                      node->as_string(prop_kind) == "wxITEM_RADIO" ? "AppendRadioItem(" :
+                                                                     "Append(");
         if (node->HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY")
         {
             code.Add(prop_id);
@@ -669,15 +675,10 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
         {
             code.Str("\"\"");
         }
-        code.Str(").ptr, ");
-        if (node->as_string(prop_kind) == "wxITEM_CHECK" ||
-            node->as_string(prop_kind) == "wxITEM_RADIO")
+        code.Str(").ptr");
+        if (!is_check_kind)
         {
-            code.True();
-        }
-        else
-        {
-            code.False();
+            code.Str(", false");
         }
         code.EndFunction();
         return true;
@@ -943,7 +944,22 @@ bool MenuItemGenerator::SettingsCode(Code& code)
          node->as_string(prop_kind) == "wxITEM_RADIO") &&
         code.IsTrue(prop_checked))
     {
-        ItemName(code.Eol(eol_if_empty)).Function("Check(").EndFunction();
+        if (code.is_typescript())
+        {
+            // No wxMenuItem wrapper exists; checked state is applied through the owning menu's
+            // Check(id, check) member (wxMenu_gen.ts:147).
+            code.Eol(eol_if_empty)
+                .ParentName()
+                .Function("Check(")
+                .Add(prop_id)
+                .Comma()
+                .True()
+                .EndFunction();
+        }
+        else
+        {
+            ItemName(code.Eol(eol_if_empty)).Function("Check(").EndFunction();
+        }
     }
 
     return true;

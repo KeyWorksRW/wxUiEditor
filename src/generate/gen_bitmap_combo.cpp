@@ -445,7 +445,7 @@ bool BitmapComboBoxGenerator::SettingsCode(Code& code)
         }
     }
 
-    if (code.HasValue(prop_contents) && !code.is_ffi())
+    if (code.HasValue(prop_contents) && (!code.is_ffi() || code.is_typescript()))
     {
         const std::vector<NODEPROP_BMP_COMBO_ITEM> items =
             code.node()->as_bmp_combo_items(prop_contents);
@@ -482,6 +482,18 @@ bool BitmapComboBoxGenerator::SettingsCode(Code& code)
                     code += bundle_code;
                     code.EndFunction();
                 }
+            }
+            else if (code.is_typescript())
+            {
+                // wxBitmapComboBox_gen.ts declares AppendWithBitmap(item, bitmap) where bitmap
+                // is a wxBitmap pointer, so decode the item bitmap rather than a bundle.
+                code.Eol(eol_if_empty)
+                    .NodeName()
+                    .Function("AppendWithBitmap(")
+                    .QuotedString(item.label)
+                    .Comma();
+                code.Bundle(get_ItemBitmapDescription(item.bitmap), wxDefaultSize, true);
+                code.EndFunction();
             }
             else
             {

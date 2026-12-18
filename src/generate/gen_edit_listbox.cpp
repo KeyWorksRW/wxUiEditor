@@ -123,7 +123,10 @@ bool EditListBoxGenerator::SettingsCode(Code& code)
                     code.Str("let ").Str(items_local).Str(" = ArrayString::new();");
                     break;
                 default:  // GenLang::typescript
-                    code.Str("const ").Str(items_local).Str(" = createWxArrayString()!");
+                    code.Str("const ")
+                        .Str(items_local)
+                        .Str(" = createWxArrayString()!")
+                        .Str(code.get_traits().stmt_end);
                     break;
             }
 

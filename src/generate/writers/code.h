@@ -624,12 +624,14 @@ public:
     //
     // For SVG bitmaps, svg_size_def overrides the recorded default size when both components
     // are greater than zero.
-    Code& Bundle(GenEnum::PropName prop, const wxSize& svg_size_def = wxDefaultSize);
+    Code& Bundle(GenEnum::PropName prop, const wxSize& svg_size_def = wxDefaultSize,
+                 bool get_bitmap = false);
 
     // Same as above, but takes the bundle description string (e.g. "Embed;image.png" or
     // "SVG;image.svg;[16,16]") instead of a property name. Generates wxNullBitmap if description
-    // is empty.
-    Code& Bundle(const wxue::string& description, const wxSize& svg_size_def = wxDefaultSize);
+    // is empty. When get_bitmap is true, a wxBitmap is generated instead of a wxBitmapBundle.
+    Code& Bundle(const wxue::string& description, const wxSize& svg_size_def = wxDefaultSize,
+                 bool get_bitmap = false);
 
     void BundlePerl(const wxue::StringVector& parts);
     void BundlePython(const wxue::StringVector& parts);

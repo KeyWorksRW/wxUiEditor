@@ -34,6 +34,21 @@ bool SubMenuGenerator::ConstructionCode(Code& code)
         return true;
     }
 
+    if (code.is_rust())
+    {
+        // let submenu = Menu::new(""); -- Menu::new(title) (src/menu.rs:190). The constructor title
+        // must stay empty: the label is passed to append_sub()/append_sub_menu() in
+        // AfterChildrenCode(). On MSW a non-empty wxMenu title inserts a bold wxID_NONE popup item
+        // plus separator, so it would duplicate the submenu label inside its popup.
+        code.Str("let ")
+            .NodeName()
+            .Str(" = ")
+            .Str(GetRustFactoryName("wxMenu"))
+            .Str("::new(\"\")")
+            .Str(code.get_traits().stmt_end);
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass(false, "wxMenu").EndFunction();
 
     return true;
@@ -93,6 +108,56 @@ bool SubMenuGenerator::AfterChildrenCode(Code& code)
             code.Str(").ptr, createWxString(\"\").ptr");
         }
         code.EndFunction();
+        return true;
+    }
+
+    if (code.is_rust())
+    {
+        // menu.append_sub(id, text, &submenu, help) (src/menu.rs:176) or
+        // let _ = menu.append_sub_menu(&submenu, text, help) (src/menu.rs:65). The latter returns
+        // Option<MenuItem>, which is `must_use`, so `let _ =` precedes the receiver.
+        if (!has_id)
+        {
+            code.Str("let _ = ");
+        }
+        code.ParentName();
+        if (has_id)
+        {
+            code.Function("AppendSub(")
+                .Str(GetRustIdExpression(code.node()))
+                .Comma();
+            code.QuotedString(prop_label);
+            code.Str(", &");
+            code.NodeName();
+            code.Comma();
+            if (node->HasValue(prop_help))
+            {
+                code.QuotedString(prop_help);
+            }
+            else
+            {
+                code.Str("\"\"");
+            }
+            code.Str(")").Str(code.get_traits().stmt_end);
+        }
+        else
+        {
+            code.Function("AppendSubMenu(")
+                .Str("&")
+                .NodeName()
+                .Comma();
+            code.QuotedString(prop_label);
+            code.Comma();
+            if (node->HasValue(prop_help))
+            {
+                code.QuotedString(prop_help);
+            }
+            else
+            {
+                code.Str("\"\"");
+            }
+            code.Str(")").Str(code.get_traits().stmt_end);
+        }
         return true;
     }
 

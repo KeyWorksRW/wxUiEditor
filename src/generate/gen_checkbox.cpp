@@ -148,9 +148,23 @@ bool CheckBoxGenerator::ConstructionCode(Code& code)
     if (code.is_rust())
     {
         // let enable_check = CheckBox::new(&frame, "Enable");
+        // CheckBox::new(parent, text) (src/check_box.rs:54) drops the id, size and style, so
+        // new_full() is used whenever the node sets any of them (src/check_box.rs:61).
+        Node* node = code.node();
+        const wxSize size = node->as_wxSize(prop_size);
+        const bool has_real_id = code.HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY";
+        const std::string style = GetFfiFactoryStyle(code, "0");
+        const bool needs_full = size != wxDefaultSize || has_real_id || style != "0";
+
         code.Str("let ").NodeName();
-        code.Str(" = ").Str(GetRustFactoryName("wxCheckBox")).Str("::new(");
-        code.Str(GetRustParentRef(code.node())).Comma();
+        code.Str(" = ").Str(GetRustFactoryName("wxCheckBox"));
+        code.Str(needs_full ? "::new_full(" : "::new(");
+        code.Str(GetRustParentRef(node));
+        if (needs_full)
+        {
+            code.Comma().Str(GetRustIdExpression(node));
+        }
+        code.Comma();
         if (code.HasValue(prop_label))
         {
             code.QuotedString(prop_label);
@@ -159,7 +173,12 @@ bool CheckBoxGenerator::ConstructionCode(Code& code)
         {
             code.Str("\"\"");
         }
-        code.EndFunction();
+        if (needs_full)
+        {
+            code.Comma().Str(GetRustRectFromNode(node));
+            code.Comma().Str(style);
+        }
+        code.Str(")").Str(code.get_traits().stmt_end);
         return true;
     }
 

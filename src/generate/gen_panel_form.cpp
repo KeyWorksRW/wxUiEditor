@@ -340,6 +340,7 @@ bool PanelFormGenerator::AfterChildrenCode(Code& code)
         return true;
     }
 
+
     if (!form_sizer)
     {
         if (min_size != wxDefaultSize)

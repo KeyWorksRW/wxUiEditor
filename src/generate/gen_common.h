@@ -297,7 +297,8 @@ void GenFfiPickerStyleArg(Code& code, std::string_view wx_flags,
                           FfiStyleWidth rust_width = FfiStyleWidth::long_width,
                           bool typescript_bigint = true);
 
-// Rust: the id argument, spelled as the wrapper's constant accessor, e.g. `constants::ID_ANY()`.
+// Rust: the id argument, spelled as the wrapper's constant accessor, e.g. `constants::ID_ANY()`,
+// or as the literal number when the node's id carries a numeric assignment (id="NAME=number").
 [[nodiscard]] std::string GetRustIdExpression(Node* node);
 
 // Emits the focus request for the node's control in the receiver form that language declares:

@@ -30,6 +30,7 @@ bool SpacerGenerator::ConstructionCode(Code& code)
         return true;
     }
 
+
     code.ParentName();
 
     if (node->get_Parent()->is_Gen(gen_wxGridBagSizer))

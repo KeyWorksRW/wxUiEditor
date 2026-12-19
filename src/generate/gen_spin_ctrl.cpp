@@ -42,7 +42,6 @@ static std::string RustIdExpression(Node* node)
     return id_code.FfiConstant(id_name);
 }
 
-// wxSpinCtrlDouble declares its range and increment parameters as f64/Float64/real(c_double).
 // The properties render as "0" or "0.5", and an integer-looking literal is a type error in Rust
 // and a MethodError in Julia, so a decimal point is forced onto the value before it is emitted.
 static std::string EnsureFloatLiteral(const wxue::string& value)

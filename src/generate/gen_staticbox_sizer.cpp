@@ -96,6 +96,51 @@ bool StaticBoxSizerGenerator::ConstructionCode(Code& code)
         return true;
     }
 
+    if (code.is_rust())
+    {
+        // StaticBoxSizer::new takes the wxStaticBox handle (src/static_box_sizer.rs:65), so the box
+        // is created first and parented to the same window the sizer would have used. The box local
+        // is `<sizer>_box`, which GetRustParentRef() returns for the sizer's child controls.
+        const std::string sizer_name = FfiLocalName(node, GenLang::rust);
+        const std::string box_name = sizer_name + "_box";
+        code.Str("let ")
+            .Str(box_name)
+            .Str(" = ")
+            .Str(GetRustFactoryName("wxStaticBox"))
+            .Str("::new_full(")
+            .Str(GetRustParentRef(code.node()))
+            .Comma()
+            .Str(code.FfiConstant("ID_ANY"))
+            .Comma()
+            .QuotedString(prop_label)
+            .Str(", wx::support::Rect::default(), 0)")
+            .Str(code.get_traits().stmt_end);
+        code.Eol()
+            .Str("let ")
+            .Str(sizer_name)
+            .Str(" = ")
+            .Str(GetRustFactoryName("wxStaticBoxSizer"))
+            .Str("::new(&")
+            .Str(box_name)
+            .Str(", ")
+            .Str(GetRustFlagExpression(code.node(), node->as_string(prop_orientation)))
+            .Str(")")
+            .Str(code.get_traits().stmt_end);
+        if (code.HasValue(prop_minimum_size))
+        {
+            const wxSize min_size = node->as_wxSize(prop_minimum_size);
+            code.Eol()
+                .Str(sizer_name)
+                .Str(".set_min_size(wx::support::Size { width: ")
+                .itoa(min_size.x)
+                .Str(", height: ")
+                .itoa(min_size.y)
+                .Str(" })")
+                .Str(code.get_traits().stmt_end);
+        }
+        return true;
+    }
+
     wxue::string parent_name(code.get_traits().self_reference);
     if (!node->get_Parent()->is_Form())
     {
@@ -176,6 +221,31 @@ bool StaticBoxSizerGenerator::SettingsCode(Code& code)
         return true;
     }
 
+    if (code.is_rust())
+    {
+        // The disabled/hidden flags target the static box the generator created beside the sizer.
+        // Window::enable(bool) -> bool and Window::hide() -> bool both exist (src/window.rs:1058,
+        // :1353); `let _ =` discards the bool the wrapper returns.
+        const std::string box_name = FfiLocalName(code.node(), GenLang::rust) + "_box";
+        if (code.IsTrue(prop_disabled))
+        {
+            code.Eol()
+                .Str("let _ = ")
+                .Str(box_name)
+                .Str(".enable(false)")
+                .Str(code.get_traits().stmt_end);
+        }
+        if (code.IsTrue(prop_hidden))
+        {
+            code.Eol()
+                .Str("let _ = ")
+                .Str(box_name)
+                .Str(".hide()")
+                .Str(code.get_traits().stmt_end);
+        }
+        return true;
+    }
+
     if (code.IsTrue(prop_disabled))
     {
         code.NodeName().Function("GetStaticBox()->Enable(").False().EndFunction();
@@ -216,6 +286,26 @@ bool StaticBoxSizerGenerator::AfterChildrenCode(Code& code)
                 .NodeName()
                 .Str(".ptr, true")
                 .EndFunction();
+        }
+        else if (code.is_rust())
+        {
+            // Attach through Window::set_sizer/set_sizer_and_fit(&impl WxSizer, delete_old)
+            // (src/window.rs:1548/1552). The owner is the generated parent local; a form-level
+            // parent is the form's own receiver (GetRustFormVar).
+            const std::string owner = get_ParentName(code.node(), code.get_language()) == "this" ?
+                                          GetRustFormVar(code.node()->get_Form()) :
+                                          FfiLocalName(parent, GenLang::rust);
+            const bool use_fit =
+                parent->as_wxSize(prop_size) == wxDefaultSize &&
+                (!parent->is_Type(type_frame_form) || !parent->HasProp(prop_set_sizer_and_fit) ||
+                 parent->as_bool(prop_set_sizer_and_fit));
+            code.Eol()
+                .Str(owner)
+                .Str(use_fit ? ".set_sizer_and_fit(" : ".set_sizer(")
+                .Str("&")
+                .NodeName()
+                .Str(", true")
+                .Str(code.get_traits().stmt_end);
         }
         else
         {

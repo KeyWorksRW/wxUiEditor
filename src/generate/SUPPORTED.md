@@ -27,7 +27,7 @@ Maintained by `.tts/supported.ps1`; do not hand-edit a cell.
 | [MdiFrameMenuBar](mdi/gen_mdi_menu.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [MenuBar](menu_widgets.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [PageCtrl](gen_page_ctrl.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
-| [PanelForm](gen_panel_form.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
+| [PanelForm](gen_panel_form.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `yes` | `yes` | `?` |
 | [PopupMenu](menu_widgets.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [Project](gen_project.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [RibbonBar](gen_ribbon_bar.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
@@ -61,10 +61,10 @@ Maintained by `.tts/supported.ps1`; do not hand-edit a cell.
 | [ribbonGalleryItem](gen_ribbon_gallery.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [ribbonSeparator](gen_tools.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [ribbonTool](gen_ribbon_tool.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
-| [separator](menu_widgets.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
-| [spacer](gen_spacer_sizer.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
+| [separator](menu_widgets.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `yes` | `yes` | `?` |
+| [spacer](gen_spacer_sizer.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `yes` | `yes` | `?` |
 | [sub_folder](gen_project.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
-| [submenu](gen_submenu.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
+| [submenu](gen_submenu.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `yes` | `yes` | `?` |
 | [tool](gen_tools.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [toolSeparator](gen_tools.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [toolStretchable](gen_tools.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
@@ -122,7 +122,7 @@ Maintained by `.tts/supported.ps1`; do not hand-edit a cell.
 | [wxMenuBar](menu_widgets.cpp) | `yes` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | [wxMenuItem](gen_menuitem.cpp) | `yes` | yes | yes | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | yes |
 | [wxNotebook](gen_notebook.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
-| [wxPanel](gen_panel.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
+| [wxPanel](gen_panel.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `yes` | `yes` | `?` |
 | [wxPopupTransientWindow](gen_popup_win.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [wxPopupWindow](gen_popup_win.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [wxPropertyGrid](gen_prop_grid.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
@@ -150,8 +150,8 @@ Maintained by `.tts/supported.ps1`; do not hand-edit a cell.
 | [wxSpinCtrlDouble](gen_spin_ctrl.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [wxSplitterWindow](gen_split_win.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [wxStaticBitmap](gen_static_bmp.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
-| [wxStaticBox](gen_static_box.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
-| [wxStaticBoxSizer](gen_staticbox_sizer.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
+| [wxStaticBox](gen_static_box.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `yes` | `?` |
+| [wxStaticBoxSizer](gen_staticbox_sizer.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `yes` | `yes` | `?` |
 | [wxStaticLine](gen_static_line.cpp) | `?` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [wxStaticText](gen_static_text.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [wxStatusBar](gen_status_bar.cpp) | `yes` | yes | yes | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | yes |

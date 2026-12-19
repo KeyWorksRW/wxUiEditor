@@ -609,7 +609,8 @@ void GenRustWindowXywh(Code& code)
 
 // kwxRust exposes its constants as zero-argument functions in `wx::constants` (ID_ANY(),
 // VERTICAL(), EXPAND()). A wx flag value such as "wxEXPAND" or "wxVSCROLL|wxHSCROLL" is split at
-// the '|' and each piece is rewritten with Code::FfiConstant(). Returns "0" when no flag is set.
+// the '|' and each piece is rewritten with Code::FfiConstant(). FIXED_MINSIZE has no accessor, so
+// its wxWidgets mask (0x8000) is emitted directly. Returns "0" when no flag is set.
 std::string GetRustFlagExpression(Node* node, std::string_view wx_flags)
 {
     std::string expression;
@@ -628,6 +629,11 @@ std::string GetRustFlagExpression(Node* node, std::string_view wx_flags)
         if (!expression.empty())
         {
             expression += " | ";
+        }
+        if (name == "FIXED_MINSIZE")
+        {
+            expression += "0x8000";
+            continue;
         }
         const Code constant(node, GenLang::rust);
         expression += constant.FfiConstant(name);
@@ -662,12 +668,7 @@ void GenRustFormCtor(Code& code, std::string_view class_type, std::string_view d
     code.Str("::new_full(&NO_PARENT, ");
     if (has_real_id)
     {
-        std::string id_name(node->as_string(prop_id));
-        if (id_name.starts_with("wx"))
-        {
-            id_name.erase(0, 2);
-        }
-        code.Str(code.FfiConstant(id_name));
+        code.Str(GetRustIdExpression(node));
     }
     else
     {
@@ -1458,23 +1459,55 @@ void GenFfiPickerStyleArg(Code& code, std::string_view wx_flags, FfiStyleWidth f
     code.Str(expression);
 }
 
+// Returns the literal number of an explicit numeric id assignment (id="NAME=number"), or an empty
+// string when the raw id has no numeric suffix.
+static std::string GetRustNumericIdFromProp(std::string_view raw_id)
+{
+    const size_t equal_pos = raw_id.find('=');
+    if (equal_pos == std::string_view::npos)
+    {
+        return {};
+    }
+    std::string_view numeric = raw_id.substr(equal_pos + 1);
+    while (!numeric.empty() && wxue::is_whitespace(numeric.front()))
+    {
+        numeric.remove_prefix(1);
+    }
+    while (!numeric.empty() && wxue::is_whitespace(numeric.back()))
+    {
+        numeric.remove_suffix(1);
+    }
+    if (numeric.empty() || !std::ranges::all_of(numeric,
+                                                [](char character)
+                                                {
+                                                    return character >= '0' && character <= '9';
+                                                }))
+    {
+        return {};
+    }
+    return std::string(numeric);
+}
+
 std::string GetRustIdExpression(Node* node)
 {
-    std::string id_name;
     if (node->HasValue(prop_id))
     {
-        id_name = node->as_string(prop_id);
-    }
-    else
-    {
-        id_name = "wxID_ANY";
-    }
-    if (id_name.starts_with("wx"))
-    {
-        id_name.erase(0, 2);
+        const std::string raw_id(node->as_string(prop_id));
+        const std::string numeric_id = GetRustNumericIdFromProp(raw_id);
+        if (!numeric_id.empty())
+        {
+            return numeric_id;
+        }
+        std::string id_name(raw_id);
+        if (id_name.starts_with("wx"))
+        {
+            id_name.erase(0, 2);
+        }
+        const Code id_code(node, GenLang::rust);
+        return id_code.FfiConstant(id_name);
     }
     const Code id_code(node, GenLang::rust);
-    return id_code.FfiConstant(id_name);
+    return id_code.FfiConstant("ID_ANY");
 }
 
 void GenFfiSetFocus(Code& code)
@@ -1838,20 +1871,7 @@ static void EmitRustWindowCtor(Code& code, std::string_view wx_class, FfiCtorKin
 
     auto emit_id = [&]()
     {
-        std::string id_name;
-        if (node->HasValue(prop_id))
-        {
-            id_name = node->as_string(prop_id);
-        }
-        else
-        {
-            id_name = "wxID_ANY";
-        }
-        if (id_name.starts_with("wx"))
-        {
-            id_name.erase(0, 2);
-        }
-        code.Comma().Str(code.FfiConstant(id_name));
+        code.Comma().Str(GetRustIdExpression(node));
     };
 
     auto emit_rect = [&]()

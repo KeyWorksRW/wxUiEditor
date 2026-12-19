@@ -520,8 +520,9 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
     if (code.is_rust())
     {
         // kwxRust has no wxMenuItem wrapper in the generated form. A stock id with an empty label
-        // uses menu.append_by_id(constants::ID_EXIT()) (menu.rs:160); anything else uses
-        // menu.append(ID_ANY(), "label", "", false) (menu.rs:154). Both attach on the call, so
+        // uses menu.append_by_id(constants::ID_EXIT()) (menu.rs:160); a check or radio item uses
+        // the kind-specific overload (menu.rs:382/388); anything else uses
+        // menu.append(id, "label", "", false) (menu.rs:154). Every call attaches on the call, so
         // nothing is emitted in SettingsCode() for that attach.
         const bool is_stock_id = wxIsStockID(static_cast<wxWindowID>(node->as_id(prop_id)));
         const bool has_label = !node->as_string(prop_label).empty();
@@ -550,20 +551,11 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
             return true;
         }
 
-        code.Function("Append(");
-        if (node->HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY")
-        {
-            std::string id_name(node->as_string(prop_id));
-            if (id_name.starts_with("wx"))
-            {
-                id_name.erase(0, 2);
-            }
-            code.Str(code.FfiConstant(id_name));
-        }
-        else
-        {
-            code.Str(code.FfiConstant("ID_ANY"));
-        }
+        const bool is_check_kind = node->as_string(prop_kind) == "wxITEM_CHECK";
+        const bool is_radio_kind = node->as_string(prop_kind) == "wxITEM_RADIO";
+        code.Function(is_check_kind ? "AppendCheckItem(" :
+                                      (is_radio_kind ? "AppendRadioItem(" : "Append("));
+        code.Str(GetRustIdExpression(code.node()));
         code.Comma();
         if (has_label)
         {
@@ -590,15 +582,9 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
         {
             code.Str("\"\"");
         }
-        code.Comma();
-        if (node->as_string(prop_kind) == "wxITEM_CHECK" ||
-            node->as_string(prop_kind) == "wxITEM_RADIO")
+        if (!is_check_kind && !is_radio_kind)
         {
-            code.True();
-        }
-        else
-        {
-            code.False();
+            code.Comma().Str("false");
         }
         code.Str(")").Str(code.get_traits().stmt_end);
         return true;
@@ -955,6 +941,19 @@ bool MenuItemGenerator::SettingsCode(Code& code)
                 .Comma()
                 .True()
                 .EndFunction();
+        }
+        else if (code.is_rust())
+        {
+            // No wxMenuItem wrapper exists; checked state is applied through the owning menu's
+            // check(id, check) member (menu.rs:186).
+            code.Eol(eol_if_empty)
+                .ParentName()
+                .Function("Check(")
+                .Str(GetRustIdExpression(code.node()))
+                .Comma()
+                .True()
+                .Str(")")
+                .Str(code.get_traits().stmt_end);
         }
         else
         {

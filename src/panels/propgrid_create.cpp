@@ -749,7 +749,9 @@ void PropGridPanel::CreatePropCategory(wxue::string_view name, Node* node,
     // Ignore if the user doesn't want to generate this language. A Folder can override the
     // project's code preference, in which case the categories for that language must still be
     // shown -- otherwise generated code has properties that cannot be edited. See issue #1706.
-    if (!(category_lang & generate_languages) && category_lang != Project.get_CodePreference(node))
+    // Non-language categories have category_lang == GenLang::none and are always shown.
+    if (category_lang != GenLang::none && !(category_lang & generate_languages) &&
+        category_lang != Project.get_CodePreference(node))
     {
         return;
     }

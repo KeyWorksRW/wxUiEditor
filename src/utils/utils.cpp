@@ -714,9 +714,9 @@ GenLang ConvertToGenLang(wxue::string_view language)
     {
         return GenLang::xrc;
     }
-    // If this wasn't an actual language setting, then return all languages
-    return static_cast<GenLang>(GenLang::cplusplus | GenLang::python | GenLang::ruby |
-                                GenLang::xrc);
+    // If this wasn't an actual language setting, then return GenLang::none so callers can
+    // distinguish a non-language category from an actual language.
+    return GenLang::none;
 }
 
 std::string GetLanguageExtension(GenLang language)

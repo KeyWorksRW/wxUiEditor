@@ -221,7 +221,7 @@ MainFrame::MainFrame() :
                          "Documentation Viewer");
 
     menuInternal->AppendSeparator();
-    menuInternal->Append(std::to_underlying(MenuIDs::id_VerifySample), "Verify &Sample App...",
+    menuInternal->Append(std::to_underlying(MenuIDs::id_VerifySample), "Verify &App...",
                          "Check and launch the app generated for a language target");
 
     m_menubar->Append(menuInternal, "&Internal");

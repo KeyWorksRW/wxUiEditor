@@ -5,16 +5,19 @@
 // License:   Apache License -- see ../../LICENSE
 /////////////////////////////////////////////////////////////////////////////
 
-// Maintainer-only tool. The recipes below are hardcoded for the maintainer's machine -- edit the
-// table locally when your toolchain differs. This mirrors the philosophy of cmake/internal.cmake.
+// Maintainer-only tool. The recipes below only supply the default compile/run commands for the
+// maintainer's machine; the commands are editable in the dialog and stored per project and
+// language in wxConfig.
 
 #include <algorithm>
 #include <array>
 #include <map>
 #include <tuple>
+#include <utility>
 
 #include <wx/button.h>
 #include <wx/choice.h>
+#include <wx/config.h>
 #include <wx/filename.h>
 #include <wx/process.h>
 #include <wx/textctrl.h>
@@ -37,7 +40,6 @@ struct SampleRecipe
     const char* checker_args;  // file arguments are relative to the repository root
     const char* runner_exe;    // PATH tool name (deno, cargo) or path relative to the repo root
     const char* runner_args;   // file arguments are relative to the repository root
-    const char* working_dir;   // process cwd, relative to the repository root
     GenLang lang;              // selects the form property that anchors the repository root
 };
 
@@ -45,7 +47,7 @@ struct SampleRecipe
 // file is the source of truth, so do not "simplify" them here:
 //   - luajit is NOT on PATH on this machine; each repo ships bin/Release/kwxlua.exe.
 //   - Go's go build/go run need the CGO_CFLAGS/CGO_LDFLAGS that build_quick.cmd sets, so the
-//     already-built bin/Debug/quick.exe is launched from its package directory instead.
+//     already-built bin/Debug/quick.exe is launched instead.
 //   - Rust has no Cargo.toml at the repo root, hence --manifest-path.
 //   - Python and Ruby are launched directly from the generated module (quick_mainframe.py /
 //     quick_mainframe.rb); the hand-written App bootstrap sits below the "End of generated code"
@@ -53,6 +55,10 @@ struct SampleRecipe
 // For the other languages the hand-written quick_main.* entry file is what calls main; their
 // generated quick_mainframe.* / quick_dlg.* form modules only define functions, so launching one of
 // those would open no window.
+//
+// These entries only supply the default commands: the dialog lets the user edit them, and the
+// values are stored per project and language in wxConfig. The default CWD is always the project
+// directory -- the user edits it when a command needs another directory.
 static const std::array<SampleRecipe, 8> s_recipes = { {
     { .label = "TypeScript",
       .extension = ".ts",
@@ -61,7 +67,6 @@ static const std::array<SampleRecipe, 8> s_recipes = { {
       .checker_args = "check tests/quick/quick_main.ts",
       .runner_exe = "bin/Release/kwxts.exe",
       .runner_args = "tests/quick/quick_main.ts",
-      .working_dir = ".",
       .lang = GenLang::typescript },
     { .label = "Python",
       .extension = ".py",
@@ -70,7 +75,6 @@ static const std::array<SampleRecipe, 8> s_recipes = { {
       .checker_args = "-m py_compile python/quick_mainframe.py",
       .runner_exe = "python",
       .runner_args = "python/quick_mainframe.py",
-      .working_dir = ".",
       .lang = GenLang::python },
     { .label = "Ruby",
       .extension = ".rb",
@@ -79,7 +83,6 @@ static const std::array<SampleRecipe, 8> s_recipes = { {
       .checker_args = "-c ruby/quick_mainframe.rb",
       .runner_exe = "ruby",
       .runner_args = "ruby/quick_mainframe.rb",
-      .working_dir = ".",
       .lang = GenLang::ruby },
     { .label = "LuaJIT",
       .extension = ".lua",
@@ -88,7 +91,6 @@ static const std::array<SampleRecipe, 8> s_recipes = { {
       .checker_args = "",
       .runner_exe = "bin/Release/kwxlua.exe",
       .runner_args = "tests/quick/quick_main.lua",
-      .working_dir = ".",
       .lang = GenLang::luajit },
     { .label = "Fortran",
       .extension = ".f90",
@@ -97,7 +99,6 @@ static const std::array<SampleRecipe, 8> s_recipes = { {
       .checker_args = "",
       .runner_exe = "bin/Debug/quick_main.exe",
       .runner_args = "",
-      .working_dir = ".",
       .lang = GenLang::fortran },
     { .label = "Go",
       .extension = ".go",
@@ -106,7 +107,6 @@ static const std::array<SampleRecipe, 8> s_recipes = { {
       .checker_args = "",
       .runner_exe = "bin/Debug/quick.exe",
       .runner_args = "",
-      .working_dir = "tests/quick",
       .lang = GenLang::go },
     { .label = "Rust",
       .extension = ".rs",
@@ -115,7 +115,6 @@ static const std::array<SampleRecipe, 8> s_recipes = { {
       .checker_args = "check --quiet --manifest-path tests/quick/Cargo.toml",
       .runner_exe = "cargo",
       .runner_args = "run --quiet --manifest-path tests/quick/Cargo.toml",
-      .working_dir = ".",
       .lang = GenLang::rust },
     { .label = "Julia",
       .extension = ".jl",
@@ -124,7 +123,6 @@ static const std::array<SampleRecipe, 8> s_recipes = { {
       .checker_args = "",
       .runner_exe = "julia",
       .runner_args = "--startup-file=no tests/quick/quick_main.jl",
-      .working_dir = ".",
       .lang = GenLang::julia },
 } };
 
@@ -335,26 +333,82 @@ static wxString BuildCommand(const wxString& repo_root, const wxString& executab
     return command;
 }
 
-static wxString GetWorkingDir(const wxString& repo_root, const wxString& working_dir)
+// The kwx language repositories live in directories named kwxRust, kwxGO, etc. An ancestor
+// directory of the project file therefore identifies the language being verified.
+static wxString FindLanguageFromAncestors()
 {
-    if (working_dir.empty() || working_dir == ".")
+    static const std::array<std::pair<const char*, const char*>, 6> s_ancestor_map = { {
+        { "kwxRust", "Rust" },
+        { "kwxGO", "GO" },
+        { "kwxJulia", "Julia" },
+        { "kwxLuaJIT", "LuaJIT" },
+        { "kwxFortran", "Fortran" },
+        { "kwxTypeScript", "TypeScript" },
+    } };
+
+    const wxString project_file = Project.get_ProjectFile().wx();
+    if (project_file.empty())
     {
-        return repo_root;
+        return wxEmptyString;
     }
 
-    wxFileName dir_path = wxFileName::DirName(working_dir);
-    dir_path.MakeAbsolute(repo_root);
-    dir_path.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE);
-    return dir_path.GetPath(wxPATH_GET_VOLUME | wxPATH_GET_SEPARATOR);
+    const wxArrayString dirs = wxFileName(project_file).GetDirs();
+    for (size_t index = dirs.GetCount(); index > 0; --index)
+    {
+        const wxString dir_name = dirs[index - 1];
+        for (const auto& [ancestor, language]: s_ancestor_map)
+        {
+            if (dir_name.IsSameAs(ancestor, false))
+            {
+                return wxString(language);
+            }
+        }
+    }
+
+    return wxEmptyString;
 }
 
 VerifySampleDlg::VerifySampleDlg(wxWindow* parent) : VerifySampleBase(parent)
 {
-    for (const SampleRecipe& recipe: s_recipes)
+    // Offer only the languages the project generates -- get_GenerateLanguages() always includes
+    // the code preference. XRC has no runnable app, so it is never listed.
+    static const std::array<std::pair<const char*, GenLang>, 9> s_language_table = { {
+        { "C++", GenLang::cplusplus },
+        { "Fortran", GenLang::fortran },
+        { "GO", GenLang::go },
+        { "Julia", GenLang::julia },
+        { "LuaJIT", GenLang::luajit },
+        { "Python", GenLang::python },
+        { "Ruby", GenLang::ruby },
+        { "Rust", GenLang::rust },
+        { "TypeScript", GenLang::typescript },
+    } };
+
+    const GenLang languages = Project.get_GenerateLanguages();
+    for (const auto& [label, language]: s_language_table)
     {
-        m_choice_lang->Append(wxString(recipe.label));
+        if ((languages & language) != 0)
+        {
+            m_languages.emplace_back(label);
+        }
     }
-    m_choice_lang->SetSelection(0);
+    std::sort(m_languages.begin(), m_languages.end());
+    if (m_languages.empty())
+    {
+        m_languages.emplace_back("C++");
+    }
+
+    for (const wxString& language: m_languages)
+    {
+        m_choice_lang->Append(language);
+    }
+
+    m_last_lang_selection = FindInitialSelection();
+    m_choice_lang->SetSelection(m_last_lang_selection);
+
+    // Populate the fields before the choice event is bound so the initial selection cannot save
+    // blank values over the stored ones.
+    LoadLanguageFields();
 
     // wxEVT_CLOSE_WINDOW is bound by the generated base class; wxEVT_END_PROCESS is not a dialog
     // event, so it must be bound here.
@@ -390,6 +444,156 @@ VerifySampleDlg::~VerifySampleDlg()
         m_process->Detach();
         m_process = nullptr;
     }
+}
+
+wxString VerifySampleDlg::GetCurrentLanguage() const
+{
+    return m_choice_lang->GetStringSelection();
+}
+
+wxString VerifySampleDlg::GetConfigBasePath(const wxString& language) const
+{
+    const wxString project_file = Project.get_ProjectFile().wx();
+    if (project_file.empty() || language.empty())
+    {
+        return wxEmptyString;
+    }
+
+    // djb2 hash of the lowercased full project path, so every project gets its own settings.
+    const wxString lower_path = project_file.Lower();
+    size_t hash = 5381;
+    for (const wxUniChar character: lower_path)
+    {
+        hash = ((hash << 5) + hash) ^ static_cast<size_t>(character.GetValue());
+    }
+
+    return wxString::Format("/verify_app/%zu/%s", hash, language);
+}
+
+int VerifySampleDlg::IndexOfLanguage(const wxString& language) const
+{
+    for (size_t index = 0; index < m_languages.size(); ++index)
+    {
+        if (m_languages[index] == language)
+        {
+            return static_cast<int>(index);
+        }
+    }
+
+    return -1;
+}
+
+int VerifySampleDlg::FindInitialSelection() const
+{
+    if (m_languages.empty())
+    {
+        return 0;
+    }
+
+    const int ancestor_selection = IndexOfLanguage(FindLanguageFromAncestors());
+    if (ancestor_selection != -1)
+    {
+        return ancestor_selection;
+    }
+
+    const int preference_selection =
+        IndexOfLanguage(Project.as_string(prop_code_preference).wx());
+    if (preference_selection != -1)
+    {
+        return preference_selection;
+    }
+
+    return 0;
+}
+
+void VerifySampleDlg::LoadLanguageFields()
+{
+    const wxString language = GetCurrentLanguage();
+    wxString compile_command;
+    wxString cwd_command;
+    wxString run_command;
+
+    wxConfigBase* config = wxConfig::Get();
+    const wxString base_path = GetConfigBasePath(language);
+    bool has_stored_values = false;
+    if (config && !base_path.empty())
+    {
+        has_stored_values = config->Exists(base_path + "/compile_command") ||
+            config->Exists(base_path + "/cwd") || config->Exists(base_path + "/run_command");
+    }
+
+    if (has_stored_values)
+    {
+        config->Read(base_path + "/compile_command", &compile_command, wxEmptyString);
+        config->Read(base_path + "/cwd", &cwd_command, wxEmptyString);
+        config->Read(base_path + "/run_command", &run_command, wxEmptyString);
+    }
+    else
+    {
+        // The default CWD is always the project file's directory; the user edits it when a
+        // command needs a different directory.
+        cwd_command = Project.get_ProjectPath().wx();
+
+        const SampleRecipe* recipe = nullptr;
+        for (const SampleRecipe& candidate: s_recipes)
+        {
+            if (language == candidate.label)
+            {
+                recipe = &candidate;
+                break;
+            }
+        }
+
+        if (recipe)
+        {
+            const SampleTarget target = ResolveSampleTarget(*recipe);
+            if (target.repo_root.empty())
+            {
+                // A failed resolution leaves all three fields empty; UpdateAppName() displays
+                // the reason.
+                cwd_command.clear();
+            }
+            else
+            {
+                if (recipe->checker_exe[0] != 0)
+                {
+                    compile_command =
+                        BuildCommand(target.repo_root, recipe->checker_exe, recipe->checker_args);
+                }
+                run_command =
+                    BuildCommand(target.repo_root, recipe->runner_exe, recipe->runner_args);
+            }
+        }
+        // "C++" has no recipe: compile and run stay empty, CWD is the project directory.
+    }
+
+    m_text_compile->SetValue(compile_command);
+    m_text_cwd->SetValue(cwd_command);
+    m_text_run->SetValue(run_command);
+}
+
+void VerifySampleDlg::SaveLanguageFields()
+{
+    const wxString language =
+        (m_last_lang_selection >= 0 && static_cast<size_t>(m_last_lang_selection) < m_languages.size())
+            ? m_languages[static_cast<size_t>(m_last_lang_selection)]
+            : GetCurrentLanguage();
+    const wxString base_path = GetConfigBasePath(language);
+    if (base_path.empty())
+    {
+        return;
+    }
+
+    wxConfigBase* config = wxConfig::Get();
+    if (!config)
+    {
+        return;
+    }
+
+    config->Write(base_path + "/compile_command", m_text_compile->GetValue());
+    config->Write(base_path + "/cwd", m_text_cwd->GetValue());
+    config->Write(base_path + "/run_command", m_text_run->GetValue());
+    config->Flush();
 }
 
 void VerifySampleDlg::AppendLog(const wxString& text)
@@ -568,22 +772,63 @@ void VerifySampleDlg::FlushOutputBuffers()
 
 void VerifySampleDlg::UpdateAppName()
 {
-    const int selection = m_choice_lang->GetSelection();
-    const SampleRecipe& recipe = s_recipes[static_cast<size_t>(std::max(0, selection))];
+    wxString run_command = m_text_run->GetValue();
+    run_command.Trim(true).Trim(false);
 
-    const SampleTarget target = ResolveSampleTarget(recipe);
-    if (target.repo_root.empty())
+    if (run_command.empty())
     {
-        m_app_name->SetLabel(target.reason);
+        // When the recipe for the current language could not be resolved, its reason explains
+        // why there is no default command.
+        for (const SampleRecipe& recipe: s_recipes)
+        {
+            if (GetCurrentLanguage() != recipe.label)
+            {
+                continue;
+            }
+
+            const SampleTarget target = ResolveSampleTarget(recipe);
+            if (target.repo_root.empty())
+            {
+                m_app_name->SetLabel(target.reason);
+                Layout();
+                return;
+            }
+            break;
+        }
+
+        m_app_name->SetLabel("no run command configured");
         Layout();
         return;
     }
 
-    // Show exactly what Run will execute, including the directory it runs in.
-    wxString app_name = BuildCommand(target.repo_root, recipe.runner_exe, recipe.runner_args);
-    app_name += "  [cwd ";
-    app_name += GetWorkingDir(target.repo_root, recipe.working_dir);
-    app_name += "]";
+    // Show the name of what will actually run: the last whitespace-separated token of the run
+    // command is the launcher, its script, or the manifest passed to cargo.
+    wxString token = run_command;
+    const size_t space_pos = token.find_last_of(" \t");
+    if (space_pos != wxString::npos)
+    {
+        token = token.Mid(space_pos + 1);
+    }
+    if (token.length() >= 2 && token.StartsWith("\"") && token.EndsWith("\""))
+    {
+        token = token.Mid(1, token.length() - 2);
+    }
+
+    const wxFileName token_path(token);
+    wxString app_name = token_path.GetFullName();
+    if (app_name == "Cargo.toml")
+    {
+        // cargo run --manifest-path <dir>/Cargo.toml runs the crate in <dir>.
+        const wxArrayString dirs = token_path.GetDirs();
+        if (!dirs.IsEmpty())
+        {
+            app_name = dirs.Last();
+        }
+    }
+    if (app_name.empty())
+    {
+        app_name = "no run command configured";
+    }
 
     m_app_name->SetLabel(app_name);
     Layout();
@@ -591,30 +836,37 @@ void VerifySampleDlg::UpdateAppName()
 
 void VerifySampleDlg::OnLanguageChanged(wxCommandEvent& /* event */)
 {
+    const int new_selection = m_choice_lang->GetSelection();
+    if (new_selection < 0 || static_cast<size_t>(new_selection) >= m_languages.size())
+    {
+        return;
+    }
+
+    // Store what is still in the fields under the previously selected language before loading
+    // the new language's values.
+    SaveLanguageFields();
+
+    m_last_lang_selection = new_selection;
+    LoadLanguageFields();
     UpdateAppName();
 }
 
 void VerifySampleDlg::OnCheck(wxCommandEvent& /* event */)
 {
-    const int selection = m_choice_lang->GetSelection();
-    const SampleRecipe& recipe = s_recipes[static_cast<size_t>(std::max(0, selection))];
-
-    const SampleTarget target = ResolveSampleTarget(recipe);
-    if (target.repo_root.empty())
+    wxString command = m_text_compile->GetValue();
+    command.Trim(true).Trim(false);
+    if (command.empty())
     {
-        AppendLog(target.reason);
+        AppendLog(wxString::Format("no compile/check command configured for %s",
+                                   GetCurrentLanguage()));
         return;
     }
 
-    if (recipe.checker_exe[0] == 0)
+    wxString working_dir = m_text_cwd->GetValue();
+    if (working_dir.empty())
     {
-        AppendLog(wxString::Format("no checker configured for %s", wxString(recipe.label)));
-        return;
+        working_dir = Project.get_ProjectPath().wx();
     }
-
-    const wxString command =
-        BuildCommand(target.repo_root, recipe.checker_exe, recipe.checker_args);
-    const wxString working_dir = GetWorkingDir(target.repo_root, recipe.working_dir);
 
     m_log->Freeze();
     {
@@ -659,30 +911,30 @@ void VerifySampleDlg::OnRun(wxCommandEvent& /* event */)
         return;
     }
 
-    const int selection = m_choice_lang->GetSelection();
-    const SampleRecipe& recipe = s_recipes[static_cast<size_t>(std::max(0, selection))];
-
-    const SampleTarget target = ResolveSampleTarget(recipe);
-    if (target.repo_root.empty())
+    wxString command = m_text_run->GetValue();
+    command.Trim(true).Trim(false);
+    if (command.empty())
     {
-        AppendLog(target.reason);
+        AppendLog(wxString::Format("no run command configured for %s", GetCurrentLanguage()));
         return;
     }
 
-    const wxString command = BuildCommand(target.repo_root, recipe.runner_exe, recipe.runner_args);
+    wxString working_dir = m_text_cwd->GetValue();
+    if (working_dir.empty())
+    {
+        working_dir = Project.get_ProjectPath().wx();
+    }
 
     m_stdout_buffer.clear();
     m_stderr_buffer.clear();
     m_output_seen = false;
 
     wxExecuteEnv env;
-    // TypeScript, LuaJIT, Julia, Fortran and Rust run from the repo root; Go supplies
-    // "tests/quick" because the app must start in its package directory.
-    env.cwd = GetWorkingDir(target.repo_root, recipe.working_dir);
+    env.cwd = working_dir;
 
     m_process = new wxProcess(this);
     // Redirecting stdio makes the launcher's console output readable through GetInputStream() /
-    // GetErrorStream(). Every launcher in s_recipes is a console process -- the python, ruby and
+    // GetErrorStream(). Every launcher is a console process -- the python, ruby and
     // julia interpreters as well as the kwxts.exe and kwxlua.exe wrappers -- so without this the
     // diagnostic they print (an uncaught exception traceback, for example) dies with the console.
     m_process->Redirect();
@@ -720,6 +972,8 @@ void VerifySampleDlg::OnKill(wxCommandEvent& /* event */)
 
 void VerifySampleDlg::OnClose(wxCommandEvent& /* event */)
 {
+    SaveLanguageFields();
+
     // Closing the dialog must not leave the app or its console/shell window behind.
     TerminateApp();
 
@@ -728,6 +982,8 @@ void VerifySampleDlg::OnClose(wxCommandEvent& /* event */)
 
 void VerifySampleDlg::OnCloseWindow(wxCloseEvent& event)
 {
+    SaveLanguageFields();
+
     // Closing the dialog must not leave the app or its console/shell window behind.
     TerminateApp();
 

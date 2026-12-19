@@ -1124,7 +1124,7 @@
       class="wxDialog"
       class_name="VerifySampleBase"
       style="wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER"
-      title="Verify Sample App"
+      title="Verify App"
       base_file="verify_sample_base"
       derived_class_name="VerifySampleDlg"
       derived_file="../verify_sample_dlg.cpp"
@@ -1140,8 +1140,8 @@
           <node
             class="wxStaticText"
             class_access="none"
-            label="Target:"
-            var_name="static_target"
+            label="Language:"
+            var_name="static_language"
             alignment="wxALIGN_CENTER_VERTICAL"
             borders="" />
           <node
@@ -1150,6 +1150,43 @@
             alignment="wxALIGN_CENTER_VERTICAL"
             borders="wxLEFT"
             proportion="1" />
+        </node>
+        <node
+          class="wxFlexGridSizer"
+          var_name="command_sizer"
+          growablecols="1"
+          flags="wxEXPAND">
+          <node
+            class="wxStaticText"
+            class_access="none"
+            label="&amp;Compile/check command:"
+            var_name="static_compile"
+            alignment="wxALIGN_CENTER_VERTICAL" />
+          <node
+            class="wxTextCtrl"
+            var_name="m_text_compile"
+            minimum_size="800,-1"
+            flags="wxEXPAND" />
+          <node
+            class="wxStaticText"
+            class_access="none"
+            label="C&amp;WD:"
+            var_name="static_cwd"
+            alignment="wxALIGN_CENTER_VERTICAL" />
+          <node
+            class="wxTextCtrl"
+            var_name="m_text_cwd"
+            flags="wxEXPAND" />
+          <node
+            class="wxStaticText"
+            class_access="none"
+            label="&amp;Run command:"
+            var_name="static_run"
+            alignment="wxALIGN_CENTER_VERTICAL" />
+          <node
+            class="wxTextCtrl"
+            var_name="m_text_run"
+            flags="wxEXPAND" />
         </node>
         <node
           class="wxStaticBox"

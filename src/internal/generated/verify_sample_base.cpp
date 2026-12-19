@@ -28,13 +28,39 @@ bool VerifySampleBase::Create(wxWindow* parent, wxWindowID id, const wxString& t
 
     auto* target_sizer = new wxBoxSizer(wxHORIZONTAL);
 
-    auto* static_target = new wxStaticText(this, wxID_ANY, "Target:");
-    target_sizer->Add(static_target, wxSizerFlags().Center());
+    auto* static_language = new wxStaticText(this, wxID_ANY, "Language:");
+    target_sizer->Add(static_language, wxSizerFlags().Center());
 
     m_choice_lang = new wxChoice(this, wxID_ANY);
     target_sizer->Add(m_choice_lang, wxSizerFlags(1).Center().Border(wxLEFT, wxSizerFlags::GetDefaultBorder()));
 
     main_sizer->Add(target_sizer, wxSizerFlags().Expand().Border(wxALL));
+
+    auto* command_sizer = new wxFlexGridSizer(2, 0, 0);
+    {
+        command_sizer->AddGrowableCol(1);
+    }
+
+    auto* static_compile = new wxStaticText(this, wxID_ANY, "&Compile/check command:");
+    command_sizer->Add(static_compile, wxSizerFlags().CenterVertical().Border(wxALL));
+
+    m_text_compile = new wxTextCtrl(this, wxID_ANY, wxEmptyString);
+    m_text_compile->SetMinSize(FromDIP(wxSize(800, -1)));
+    command_sizer->Add(m_text_compile, wxSizerFlags().Expand().Border(wxALL));
+
+    auto* static_cwd = new wxStaticText(this, wxID_ANY, "C&WD:");
+    command_sizer->Add(static_cwd, wxSizerFlags().CenterVertical().Border(wxALL));
+
+    m_text_cwd = new wxTextCtrl(this, wxID_ANY, wxEmptyString);
+    command_sizer->Add(m_text_cwd, wxSizerFlags().Expand().Border(wxALL));
+
+    auto* static_run = new wxStaticText(this, wxID_ANY, "&Run command:");
+    command_sizer->Add(static_run, wxSizerFlags().CenterVertical().Border(wxALL));
+
+    m_text_run = new wxTextCtrl(this, wxID_ANY, wxEmptyString);
+    command_sizer->Add(m_text_run, wxSizerFlags().Expand().Border(wxALL));
+
+    main_sizer->Add(command_sizer, wxSizerFlags().Expand().Border(wxALL));
 
     m_app_name = new wxStaticBox(this, wxID_ANY, "app_name");
     main_sizer->Add(m_app_name, wxSizerFlags().Expand().Border(wxALL));

@@ -8,6 +8,7 @@
 #pragma once
 
 #include <map>
+#include <memory>
 
 #include <wx/event.h>     // Event classes
 #include <wx/menu.h>      // wxMenu and wxMenuBar classes
@@ -83,6 +84,7 @@ protected:
 
     void OnBeginDrag(wxTreeEvent& event);
     void OnEndDrag(wxTreeEvent& event);
+    void OnItemCollapsing(wxTreeEvent& event);
     void OnRightClick(wxTreeEvent& event);
     void OnSelChanged(wxTreeEvent& event);
 
@@ -119,6 +121,10 @@ private:
     using ExpansionMap = std::map<Node*, bool>;
     ExpansionMap m_saved_expansion_state;
     Node* m_expansion_root { nullptr };  // :project root captured when state was saved
+
+    // Weak reference to the project node currently displayed in the tree. Using weak_ptr avoids
+    // keeping the previous project alive and reliably detects a replaced project by expiry.
+    std::weak_ptr<Node> m_displayed_project;
 
     IconIndexMap m_icon_index;
 

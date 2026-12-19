@@ -24,14 +24,14 @@ class VerifySampleBase : public wxDialog
 {
 public:
     VerifySampleBase() {}
-    VerifySampleBase(wxWindow *parent, wxWindowID id = wxID_ANY, const wxString& title = "Verify Sample App",
-        const wxPoint& pos = wxDefaultPosition, const wxSize& size = wxDefaultSize,
+    VerifySampleBase(wxWindow *parent, wxWindowID id = wxID_ANY, const wxString& title = "Verify App", const wxPoint& pos =
+        wxDefaultPosition, const wxSize& size = wxDefaultSize,
         long style = wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER, const wxString &name = wxDialogNameStr)
     {
         Create(parent, id, title, pos, size, style, name);
     }
-    bool Create(wxWindow *parent, wxWindowID id = wxID_ANY, const wxString& title = "Verify Sample App",
-        const wxPoint& pos = wxDefaultPosition, const wxSize& size = wxDefaultSize,
+    bool Create(wxWindow *parent, wxWindowID id = wxID_ANY, const wxString& title = "Verify App", const wxPoint& pos =
+        wxDefaultPosition, const wxSize& size = wxDefaultSize,
         long style = wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER, const wxString &name = wxDialogNameStr);
 
 protected:
@@ -49,6 +49,9 @@ protected:
     wxChoice* m_choice_lang;
     wxStaticBox* m_app_name;
     wxTextCtrl* m_log;
+    wxTextCtrl* m_text_compile;
+    wxTextCtrl* m_text_cwd;
+    wxTextCtrl* m_text_run;
 };
 
 // ************* End of generated code ***********

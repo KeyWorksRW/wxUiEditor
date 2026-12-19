@@ -119,6 +119,7 @@ NavigationPanel::NavigationPanel(wxWindow* parent) : wxPanel(parent)
     Bind(wxEVT_TREE_ITEM_RIGHT_CLICK, &NavigationPanel::OnRightClick, this);
     Bind(wxEVT_TREE_BEGIN_DRAG, &NavigationPanel::OnBeginDrag, this);
     Bind(wxEVT_TREE_END_DRAG, &NavigationPanel::OnEndDrag, this);
+    Bind(wxEVT_TREE_ITEM_COLLAPSING, &NavigationPanel::OnItemCollapsing, this);
 
     Bind(EVT_NodePropChange, &NavigationPanel::OnNodePropChange, this);
     Bind(EVT_MultiPropChange, &NavigationPanel::OnMultiPropChange, this);
@@ -209,7 +210,20 @@ void NavigationPanel::OnProjectUpdated()
     }
 #endif  // _DEBUG
 
-    SaveExpansionState(Project.get_ProjectNode());
+    // Only save expansion state when the tree still displays the same project node. When a
+    // different project is loaded, the old project node has already been replaced -- saving
+    // the old tree's state under the new root would make it look restorable and leave the tree
+    // with no usable state for the new project.
+    const bool is_same_project = m_displayed_project.lock().get() == Project.get_ProjectNode();
+    if (is_same_project)
+    {
+        SaveExpansionState(Project.get_ProjectNode());
+    }
+    else
+    {
+        m_saved_expansion_state.clear();
+        m_expansion_root = nullptr;
+    }
 
     m_tree_ctrl->DeleteAllItems();
     m_tree_node_map.clear();
@@ -222,23 +236,18 @@ void NavigationPanel::OnProjectUpdated()
 
     AddAllChildren(Project.get_ProjectNode());
 
-    if (m_saved_expansion_state.empty() || m_expansion_root != Project.get_ProjectNode())
-    {
-        // New project, or nothing to restore: expand the project node and leave all of its
-        // children collapsed.
-        if (const NodeTreeMap::iterator root_iter = m_node_tree_map.find(Project.get_ProjectNode());
-            root_iter != m_node_tree_map.end())
-        {
-            if (m_tree_ctrl->ItemHasChildren(root_iter->second))
-            {
-                m_tree_ctrl->Expand(root_iter->second);
-            }
-        }
-    }
-    else
+    if (!m_saved_expansion_state.empty() && m_expansion_root == Project.get_ProjectNode())
     {
         RestoreExpansionState();
     }
+
+    // The project node is always displayed expanded so its top-level children are visible.
+    if (m_tree_ctrl->ItemHasChildren(root))
+    {
+        m_tree_ctrl->Expand(root);
+    }
+
+    m_displayed_project = Project.get_ProjectNode()->get_SharedPtr();
 }
 
 void NavigationPanel::OnSelChanged(wxTreeEvent& event)
@@ -325,6 +334,15 @@ void NavigationPanel::OnSelChanged(wxTreeEvent& event)
         }
 
         m_isSelChangeSuspended = false;
+    }
+}
+
+void NavigationPanel::OnItemCollapsing(wxTreeEvent& event)
+{
+    // The Project node must always show its top-level children.
+    if (event.GetItem() == m_tree_ctrl->GetRootItem())
+    {
+        event.Veto();
     }
 }
 
@@ -1090,7 +1108,7 @@ void NavigationPanel::ChangeExpansion(Node* node, ExpansionFlag flags)
     }
     if (node->get_ChildCount())
     {
-        if (has_flags(flags, ExpansionFlag::expand))
+        if (has_flags(flags, ExpansionFlag::expand) || node->is_Gen(gen_Project))
         {
             if (const NodeTreeMap::iterator item_iter = m_node_tree_map.find(node);
                 item_iter != m_node_tree_map.end())

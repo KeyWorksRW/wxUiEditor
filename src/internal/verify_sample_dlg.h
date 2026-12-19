@@ -8,7 +8,9 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
+#include <wx/string.h>
 #include <wx/timer.h>
 
 #include "generated/verify_sample_base.h"
@@ -41,6 +43,12 @@ protected:
 
 private:
     void UpdateAppName();
+    wxString GetCurrentLanguage() const;
+    wxString GetConfigBasePath(const wxString& language) const;
+    void LoadLanguageFields();
+    void SaveLanguageFields();
+    int FindInitialSelection() const;
+    int IndexOfLanguage(const wxString& language) const;
     void AppendLog(const wxString& text);
     void UpdateKillButton();
     void TerminateApp();
@@ -53,6 +61,12 @@ private:
     long m_app_pid { 0 };
     wxProcess* m_process { nullptr };
     wxButton* m_btn_kill { nullptr };
+
+    std::vector<wxString> m_languages;
+
+    // Selection of the language whose commands are currently in the text controls. OnLanguageChanged
+    // uses it to save the previous language's values after the choice has already changed.
+    int m_last_lang_selection { 0 };
 
     // Every launcher is a console process (the python, ruby and julia interpreters, and the
     // kwxts.exe/kwxlua.exe wrappers), so diagnostics written to stdout/stderr would be lost when

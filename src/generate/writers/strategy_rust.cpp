@@ -33,9 +33,9 @@ std::string RustStrategy::ClassTypeName(std::string_view wx_class)
     return LanguageStrategy::ClassTypeName(wx_class);
 }
 
-// `Frame::new` is the short builder (parent + title); a form with a declared size uses
-// `Frame::new_full` (src/frame.rs:161). GenRustFormCtor() spells the one the form needs, so this
-// name is the short form.
+// `Frame::new` is the short builder (parent + title), which hardcodes style 0; forms always use
+// `Frame::new_full` (src/frame.rs:161), which GenRustFormCtor() spells directly. This name is the
+// short form.
 std::string RustStrategy::ConstructorName(std::string_view wx_class)
 {
     return LanguageStrategy::ConstructorName(wx_class);

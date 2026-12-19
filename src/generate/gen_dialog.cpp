@@ -274,9 +274,11 @@ static void ConstructionCodeTypeScript(Code& code)
 
 static void ConstructionCodeRust(Code& code)
 {
-    // let dialog = Dialog::new(&NO_PARENT, "Main Test Dialog");
-    // The kwxRust builder takes `&impl WxWindow`; the form is parentless, so NO_PARENT stands in
-    // for the raw handle. A form with a declared size uses new_full (GenRustFormCtor).
+    // let dialog = Dialog::new_full(&NO_PARENT, constants::ID_ANY(), "Main Test Dialog",
+    //     wx::support::Rect::default(), constants::DEFAULT_DIALOG_STYLE());
+    // The kwxRust builder takes `&impl WxWindow`; the form is parentless, so NO_PARENT stands
+    // in for the raw handle. `new_full` (GenRustFormCtor) always supplies the style, because
+    // the short builder hardcodes style 0 and produces a caption-less dialog.
     GenRustFormCtor(code, "Dialog", "DEFAULT_DIALOG_STYLE");
 }
 

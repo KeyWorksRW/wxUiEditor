@@ -108,10 +108,10 @@ void GenRustWindowXywh(Code& code);
 // Code::FfiConstant() is the spelling authority; this only strips the prefix first.
 [[nodiscard]] std::string GetFfiWxConstant(const Code& code, std::string_view wx_name);
 
-// Rust: emits `let <form_var> = <class>::new(&NO_PARENT, "title");` for a top-level form. When the
-// form declares a non-default position or size, `new_full` is used instead, spelling the wrapper's
-// `wx::support::Rect`; `default_style` ("DEFAULT_FRAME_STYLE"/"DEFAULT_DIALOG_STYLE") is the style
-// the full builder receives when the form sets none.
+// Rust: emits `let <form_var> = <class>::new_full(&NO_PARENT, <id>, "title", <rect>, <style>);`
+// for a top-level form. The short `::new(parent, title)` builder hardcodes style 0 (no caption or
+// border), so it is never used; `default_style` ("DEFAULT_FRAME_STYLE"/"DEFAULT_DIALOG_STYLE") is
+// the style the full builder receives when the form sets none.
 void GenRustFormCtor(Code& code, std::string_view class_type, std::string_view default_style);
 
 // Rust: emits the single statement that adds `item` to `sizer`:

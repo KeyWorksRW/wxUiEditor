@@ -277,9 +277,11 @@ static void ConstructionCodeTypeScript(Code& code, FrameType /* frame_type */)
 
 static void ConstructionCodeRust(Code& code, FrameType /* frame_type */)
 {
-    // let frame = Frame::new(&NO_PARENT, "title");
-    // The kwxRust builder takes `&impl WxWindow`; the form is parentless, so the NO_PARENT sentinel
-    // stands in for the raw handle. A form with a declared size uses new_full (GenRustFormCtor).
+    // let frame = Frame::new_full(&NO_PARENT, constants::ID_ANY(), "title",
+    //     wx::support::Rect::default(), constants::DEFAULT_FRAME_STYLE());
+    // The kwxRust builder takes `&impl WxWindow`; the form is parentless, so the NO_PARENT
+    // sentinel stands in for the raw handle. `new_full` (GenRustFormCtor) always supplies the
+    // style, because the short builder hardcodes style 0 and produces a caption-less frame.
     GenRustFormCtor(code, "Frame", "DEFAULT_FRAME_STYLE");
 }
 

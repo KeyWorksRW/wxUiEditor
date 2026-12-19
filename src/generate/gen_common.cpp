@@ -649,20 +649,14 @@ void GenRustFormCtor(Code& code, std::string_view class_type, std::string_view d
     code.Str("let ").Str(form_var).Str(" = ").Str(class_type);
 
     // A kwxRust constructor takes `&impl WxWindow`, so a top-level form passes the NO_PARENT
-    // sentinel rather than the raw handle. A form with only the default wxID_ANY and no declared
-    // size uses the short builder (`Frame::new`), which takes only the parent and title -- the
-    // exact form the known-good file uses. A real id or a declared size needs `new_full`, whose
-    // Rect carries the size and whose id/style are wrapper values. prop_pos is not expressed by
+    // sentinel rather than the raw handle. The short builder (`Frame::new`) hardcodes style 0
+    // (kwxRust/wx/src/frame.rs:154), which strips wxCAPTION|wxSYSTEM_MENU|wxCLOSE_BOX|RESIZE_BORDER
+    // and yields a caption-less WS_POPUP window, so every form uses `new_full` with an explicit id,
+    // Rect and style -- the form kwxRust's own samples construct. prop_pos is not expressed by
     // either builder for the kwx languages (the TS/Go factories also pass -1, -1), so it stays
     // unreported rather than being claimed here.
     const wxSize size = node->as_wxSize(prop_size);
     const bool has_real_id = code.HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY";
-    if (size == wxDefaultSize && !has_real_id)
-    {
-        code.Str("::new(&NO_PARENT, ").QuotedString(prop_title).Str(")");
-        code.Str(code.get_traits().stmt_end);
-        return;
-    }
 
     // new_full(&NO_PARENT, id, title, Rect { x, y, width, height }, style)
     code.Str("::new_full(&NO_PARENT, ");

@@ -32,11 +32,11 @@ using namespace GenEnum;
 
 // True when the node's construction emits a Fortran local that the body assigns to. A form is
 // declared separately as `form_window`; a menu item is appended straight to its menu (no wrapper
-// object); a spacer and a submenu emit nothing for Fortran.
+// object); a spacer emits nothing for Fortran. A submenu emits `submenu = wx_menu_create(...)`.
 [[nodiscard]] static bool NeedsFortranLocal(Node* node)
 {
     if (node->is_Form() || node->is_Gen(gen_wxMenuItem) || node->is_Gen(gen_separator) ||
-        node->is_Gen(gen_spacer) || node->is_Gen(gen_submenu))
+        node->is_Gen(gen_spacer))
     {
         return false;
     }
@@ -57,6 +57,9 @@ struct FortranScratchLocals
     // (wx_grid_bag_sizer.f90:96/110/124); Fortran cannot discard that, so the result lands in a
     // single fixed local that each add reassigns.
     bool needs_grid_bag_item { false };
+    // wx_box_sizer_add_spacer() returns a wxsizeritem_t (wx_box_sizer.f90:40), which Fortran cannot
+    // discard, so a spacer with proportion 0 is captured in a fixed local.
+    bool needs_spacer_item { false };
 };
 
 // A `use` import and, when the set is non-empty, the `only:` list that restricts it. A bare `use`
@@ -123,14 +126,42 @@ static void CollectFortranTree(Node* node, LanguageStrategy* strategy, FortranIm
     // file `use book_page` and `type(bookpage_t)`, which cannot resolve.
     const std::string class_name(GetFfiDeclClass(node));
 
+    // A spacer emits no wrapper object and has no wrapper module of its own (`use spacer` does
+    // not exist in kwxFortran); its statement is emitted by SpacerGenerator::ConstructionCode().
+    // A proportion-0 spacer lands in the `spacer_item` scratch local through
+    // wx_box_sizer_add_spacer(), declared in wx_box_sizer (wx_box_sizer.f90:40).
+    if (node->is_Gen(gen_spacer))
+    {
+        if (node->as_int(prop_proportion) == 0 && node->get_Parent() &&
+            !node->get_Parent()->is_Gen(gen_wxGridBagSizer))
+        {
+            scratch.needs_spacer_item = true;
+            modules.try_emplace("wx_box_sizer");
+        }
+    }
+
     // A property-grid item/category has no module of its own: the wrapper module is derived from a
     // wx class name, so `propGridCategory`/`propGridItem` produced `use prop_grid_category` and
     // `use prop_grid_item`, neither of which exists (the Fortran build failed with "Cannot open
     // module file 'prop_grid_category.mod'"). Their creators live in wx_property_category and
     // wx_string_property, imported where the append statement needs them.
-    if (!node->is_Gen(gen_propGridCategory) && !node->is_Gen(gen_propGridItem))
+    if (!node->is_Gen(gen_propGridCategory) && !node->is_Gen(gen_propGridItem) &&
+        !node->is_Gen(gen_spacer))
     {
         modules.try_emplace(MakeIdentifier(GetFfiClassName(class_name), GenLang::fortran));
+    }
+
+    // A static box sizer creates the wxStaticBox handle `<sizer>_box` first
+    // (StaticBoxSizerGenerator::ConstructionCode()); the box factory lives in wx_static_box,
+    // a module no node class names.
+    if (node->is_Gen(gen_wxStaticBoxSizer))
+    {
+        modules.try_emplace("wx_static_box");
+        if (NeedsFortranLocal(node))
+        {
+            declarations.insert("type(wxstaticbox_t) :: " + FfiLocalName(node, GenLang::fortran) +
+                                "_box");
+        }
     }
 
     // A book page is added through wx_book_ctrl_base_add_page(), which is declared in a module no
@@ -628,6 +659,11 @@ void FortranCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_type
         // The wx_grid_bag_sizer_add_* functions return a wxsizeritem_t that the generated form
         // discards, one add at a time.
         m_source->writeLine("type(wxsizeritem_t) :: gb_item");
+    }
+    if (scratch_locals.needs_spacer_item)
+    {
+        // wx_box_sizer_add_spacer() returns a wxsizeritem_t that each spacer reassigns.
+        m_source->writeLine("type(wxsizeritem_t) :: spacer_item");
     }
 
     if (!m_embedded_images.empty())

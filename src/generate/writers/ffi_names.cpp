@@ -173,12 +173,13 @@ static std::string FfiLocalBaseName(const Node* node, GenLang language)
 // function, a menu item is appended straight to its menu, and a spacer emits no object of its own
 // -- reserving a name for them would rename an unrelated control for no reason. A submenu is the
 // same for the C-family lanes, but the TypeScript branch of SubMenuGenerator::ConstructionCode()
-// declares a block-scoped wrapper local, so its name must be reserved like any other control.
+// and the Fortran branch (which assigns `submenu = wx_menu_create(...)`) both declare a wrapper
+// local, so its name must be reserved like any other control.
 static bool EmitsFfiLocal(const Node* node, GenLang language)
 {
     if (node->is_Gen(gen_submenu))
     {
-        return language == GenLang::typescript;
+        return language == GenLang::typescript || language == GenLang::fortran;
     }
     return !node->is_Form() && !node->is_Gen(gen_wxMenuItem) && !node->is_Gen(gen_separator) &&
            !node->is_Gen(gen_spacer);
@@ -283,9 +284,15 @@ std::string GetFfiDeclClass(Node* node)
     {
         return {};
     }
-    if (node->is_Gen(gen_BookPage) || node->is_Gen(gen_TreePage))
+    if (node->is_Gen(gen_BookPage) || node->is_Gen(gen_TreePage) || node->is_Gen(gen_PanelForm))
     {
         return "wxPanel";
+    }
+    // A submenu is a wxMenu handed to its parent through wx_menu_append_sub(); the meta name
+    // `submenu` is not a wrapper class, so the Fortran emitter would declare `type(submenu_t)`.
+    if (node->is_Gen(gen_submenu))
+    {
+        return "wxMenu";
     }
     // A 3-state checkbox is a wxCheckBox with wxCHK_3STATE, not a class of its own: kwxFortran has
     // neither a `check3_state` module nor a `check3state_t` derived type, so the raw decl name made
@@ -433,17 +440,31 @@ std::string GetJuliaFormVar(Node* form)
     {
         return "dialog";
     }
+    if (form && form->is_Gen(gen_PanelForm))
+    {
+        return "panel";
+    }
     return "frame";
 }
 
 std::string GetJuliaParentRef(Node* child)
 {
     Node* parent = child ? child->get_Parent() : nullptr;
-    // A control inside a sizer is still parented to the container window, not the sizer: the
-    // sizer only positions it. Climb past sizers to the owning form or container.
+    // A control inside a sizer is still parented to the container window, not the sizer. The
+    // exception is a wxStaticBoxSizer: its children are parented to the static box the generator
+    // creates beside the sizer (`<sizer>_box`, see StaticBoxSizerGenerator::ConstructionCode).
+    const Node* static_box_sizer = nullptr;
     while (parent && parent->is_Sizer())
     {
+        if (static_box_sizer == nullptr && parent->is_Gen(gen_wxStaticBoxSizer))
+        {
+            static_box_sizer = parent;
+        }
         parent = parent->get_Parent();
+    }
+    if (static_box_sizer)
+    {
+        return FfiLocalName(static_box_sizer, GenLang::julia) + "_box";
     }
     if (parent && parent->is_Form())
     {
@@ -473,11 +494,21 @@ std::string GetFortranFormVar(Node* /* form */)
 std::string GetFortranParentRef(Node* child)
 {
     Node* parent = child ? child->get_Parent() : nullptr;
-    // A control inside a sizer is still parented to the container window, not the sizer: the
-    // sizer only positions it. Climb past sizers to the owning form or container.
+    // A control inside a sizer is still parented to the container window, not the sizer. The
+    // exception is a wxStaticBoxSizer: its children are parented to the static box the generator
+    // creates beside the sizer (`<sizer>_box`, see StaticBoxSizerGenerator::ConstructionCode).
+    const Node* static_box_sizer = nullptr;
     while (parent && parent->is_Sizer())
     {
+        if (static_box_sizer == nullptr && parent->is_Gen(gen_wxStaticBoxSizer))
+        {
+            static_box_sizer = parent;
+        }
         parent = parent->get_Parent();
+    }
+    if (static_box_sizer)
+    {
+        return FfiLocalName(static_box_sizer, GenLang::fortran) + "_box";
     }
     if (parent && parent->is_Form())
     {

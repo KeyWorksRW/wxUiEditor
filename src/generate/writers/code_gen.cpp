@@ -868,14 +868,22 @@ void Code::GenMinMaxSize()
     if (is_fortran())
     {
         // kwxFortran is receiver-first: call wx_window_set_min_size(obj, width, height)
-        // (wx_window.f90:2334) and wx_window_set_max_size (wx_window.f90:2341). allow_minmax is
-        // false for a form, so the receiver is always the node itself.
+        // (wx_window.f90:2338) and wx_window_set_max_size (wx_window.f90:2345). allow_minmax is
+        // true only for a form (gen_PanelForm) and a toolbar; a form's receiver is its declared
+        // `form_window` local, not the class name NodeName() would write.
+        std::string receiver(GetFortranFormVar(m_node));
+        if (!m_node->is_Form())
+        {
+            Code name(m_node, m_language);
+            name.NodeName();
+            receiver = name.GetCode().ToStdString();
+        }
         if (allow_minmax && m_node->as_wxSize(prop_minimum_size) != wxDefaultSize)
         {
             const wxSize min_size = m_node->as_wxSize(prop_minimum_size);
             Eol(eol_if_empty);
             Str("call wx_window_set_min_size(")
-                .NodeName()
+                .Str(receiver)
                 .Comma()
                 .itoa(min_size.x)
                 .Comma()
@@ -887,7 +895,7 @@ void Code::GenMinMaxSize()
             const wxSize max_size = m_node->as_wxSize(prop_maximum_size);
             Eol(eol_if_empty);
             Str("call wx_window_set_max_size(")
-                .NodeName()
+                .Str(receiver)
                 .Comma()
                 .itoa(max_size.x)
                 .Comma()

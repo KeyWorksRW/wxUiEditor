@@ -600,6 +600,21 @@ bool PopupMenuGenerator::GetIncludes(Node* node, std::set<std::string>& set_src,
 
 bool SeparatorGenerator::ConstructionCode(Code& code)
 {
+    if (code.is_fortran())
+    {
+        // call wx_menu_append_separator(menu) -- receiver first, a subroutine (wx_menu.f90:260).
+        code.Str("call wx_menu_append_separator(").ParentName().EndFunction();
+        return true;
+    }
+
+    if (code.is_julia())
+    {
+        // append_separator!(menu) -- receiver first (wxmenu_gen.jl:159). The parent is the wxMenu
+        // (or submenu) local; a popup menu parent has no generated local in the kwx languages.
+        code.Str("append_separator!(").ParentName().EndFunction();
+        return true;
+    }
+
     if (code.node()->get_Parent()->is_Gen(gen_PopupMenu))
     {
         code.FormFunction("AppendSeparator(").EndFunction();

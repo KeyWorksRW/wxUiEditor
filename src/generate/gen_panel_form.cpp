@@ -94,6 +94,28 @@ bool PanelFormGenerator::ConstructionCode(Code& code)
         code.Unindent();
         code.Eol() += "wx.Panel.__init__(self)";
     }
+    else if (code.is_fortran())
+    {
+        // panel = wx_panel_create(parent_window, wxID_ANY(), -1, -1, -1, -1, 0) (wx_panel.f90:37).
+        // The form handle is `form_window`, which GetFortranParentRef() returns for every child of
+        // the form, so the entry's `form = form_window%ptr` returns the panel to the caller.
+        code.Str(GetFortranFormVar(code.node()))
+            .Str(" = wx_panel_create(parent_window, ")
+            .Str(GetFortranIdExpression(code.node()));
+        GenFortranWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+    }
+    else if (code.is_julia())
+    {
+        // panel = wxPanel(parent, KwxFFI.ID_ANY(), -1, -1, -1, -1, 0) (wxpanel_gen.jl:3). The
+        // form's local is `panel` (GetJuliaFormVar), which GetJuliaParentRef() returns for every
+        // child of the form.
+        code.Str(GetJuliaFormVar(code.node()))
+            .Str(" = wxPanel(parent, ")
+            .Str(GetJuliaIdExpression(code.node()));
+        GenJuliaWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+    }
     else if (code.is_typescript())
     {
         // const panel = createWxPanel(parent, ID_ANY, -1, -1, -1, -1, 0)!;
@@ -181,7 +203,29 @@ bool PanelFormGenerator::SettingsCode(Code& code)
     {
         const std::string variant_target =
             code.is_typescript() ? GetTypeScriptFormVar(code.node()) : std::string();
-        if (code.is_typescript())
+        if (code.is_fortran())
+        {
+            // kwxFortran: call wx_window_set_window_variant(form_window, wxWINDOW_VARIANT_SMALL())
+            // (wx_window.f90:553).
+            code.Eol(eol_if_empty)
+                .Str("call wx_window_set_window_variant(")
+                .Str(GetFortranFormVar(code.node()))
+                .Comma();
+            if (code.node()->is_PropValue(prop_variant, "small"))
+            {
+                code.Str(code.FfiConstant("WINDOW_VARIANT_SMALL"));
+            }
+            else if (code.node()->is_PropValue(prop_variant, "mini"))
+            {
+                code.Str(code.FfiConstant("WINDOW_VARIANT_MINI"));
+            }
+            else
+            {
+                code.Str(code.FfiConstant("WINDOW_VARIANT_LARGE"));
+            }
+            code.EndFunction();
+        }
+        else if (code.is_typescript())
         {
             // The wrapper member is on the panel local, not an unqualified method.
             code.Eol(eol_if_empty).Str(variant_target).Str(".SetWindowVariant(");
@@ -190,25 +234,38 @@ bool PanelFormGenerator::SettingsCode(Code& code)
         {
             code.Eol(eol_if_empty).FormFunction("SetWindowVariant(");
         }
-        if (code.node()->is_PropValue(prop_variant, "small"))
+        if (!code.is_fortran())
         {
-            code.Add("wxWINDOW_VARIANT_SMALL");
-        }
-        else if (code.node()->is_PropValue(prop_variant, "mini"))
-        {
-            code.Add("wxWINDOW_VARIANT_MINI");
-        }
-        else
-        {
-            code.Add("wxWINDOW_VARIANT_LARGE");
-        }
+            if (code.node()->is_PropValue(prop_variant, "small"))
+            {
+                code.Add("wxWINDOW_VARIANT_SMALL");
+            }
+            else if (code.node()->is_PropValue(prop_variant, "mini"))
+            {
+                code.Add("wxWINDOW_VARIANT_MINI");
+            }
+            else
+            {
+                code.Add("wxWINDOW_VARIANT_LARGE");
+            }
 
-        code.EndFunction();
+            code.EndFunction();
+        }
     }
 
     if (code.is_typescript())
     {
         // The TypeScript factory has already created the panel; no Create()/super() follows.
+        code.Eol(eol_if_needed);
+    }
+    else if (code.is_fortran())
+    {
+        // The kwxFortran factory created the panel; no Create()/super() follows.
+        code.Eol(eol_if_needed);
+    }
+    else if (code.is_julia())
+    {
+        // The kwxJulia factory created the panel; no Create()/super() follows.
         code.Eol(eol_if_needed);
     }
     else if (code.is_cpp())
@@ -340,6 +397,72 @@ bool PanelFormGenerator::AfterChildrenCode(Code& code)
         return true;
     }
 
+    if (code.is_fortran())
+    {
+        // kwxFortran attaches the panel's first sizer with
+        // `call wx_window_set_sizer_and_fit(form_window, sizer, .true.)` or
+        // `call wx_window_set_sizer(form_window, sizer, .true.)` (wx_window.f90:2352/2359),
+        // matching the explicit-size rule the other kwx lanes use. Minimum/maximum size are
+        // emitted by GenWindowSettings() (Code::GenMinMaxSize()) for the same form node, so they
+        // are not repeated here.
+        const std::string form_var = GetFortranFormVar(code.node());
+        if (!form_sizer)
+        {
+            return true;
+        }
+        const bool use_fit = size == wxDefaultSize;
+        code.Eol()
+            .Str(use_fit ? "call wx_window_set_sizer_and_fit(" : "call wx_window_set_sizer(")
+            .Str(form_var)
+            .Comma()
+            .NodeName(form_sizer)
+            .Str(", .true.")
+            .EndFunction();
+        return true;
+    }
+
+    if (code.is_julia())
+    {
+        // kwxJulia attaches the panel's first sizer with set_sizer_and_fit!(panel, sizer, true)
+        // or set_sizer!(panel, sizer, true) (wxwindow_gen.jl:1637/1644) and sets min/max size as
+        // two integers (wxwindow_gen.jl:1625/1631).
+        const std::string form_var = GetJuliaFormVar(code.node());
+        if (min_size != wxDefaultSize)
+        {
+            code.Eol()
+                .Str("set_min_size!(")
+                .Str(form_var)
+                .Comma()
+                .itoa(min_size.x)
+                .Comma()
+                .itoa(min_size.y)
+                .EndFunction();
+        }
+        if (max_size != wxDefaultSize)
+        {
+            code.Eol()
+                .Str("set_max_size!(")
+                .Str(form_var)
+                .Comma()
+                .itoa(max_size.x)
+                .Comma()
+                .itoa(max_size.y)
+                .EndFunction();
+        }
+        if (!form_sizer)
+        {
+            return true;
+        }
+        const bool use_fit = size == wxDefaultSize;
+        code.Eol()
+            .Str(use_fit ? "set_sizer_and_fit!(" : "set_sizer!(")
+            .Str(form_var)
+            .Comma()
+            .NodeName(form_sizer)
+            .Str(", true")
+            .EndFunction();
+        return true;
+    }
 
     if (!form_sizer)
     {

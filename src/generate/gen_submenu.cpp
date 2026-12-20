@@ -34,6 +34,24 @@ bool SubMenuGenerator::ConstructionCode(Code& code)
         return true;
     }
 
+    if (code.is_fortran())
+    {
+        // submenu = wx_menu_create("", 0) (wx_menu.f90:292). The constructor title stays empty:
+        // the label is passed to wx_menu_append_sub() below. A non-empty title would insert a
+        // duplicate wxID_NONE popup item on MSW.
+        code.NodeName().Str(" = wx_menu_create(\"\", 0)");
+        return true;
+    }
+
+    if (code.is_julia())
+    {
+        // submenu = wxMenu() -- the zero-argument constructor (wxmenu_gen.jl:27). The constructor
+        // title stays empty: the label is passed to append_sub!/append_sub_menu below. A non-empty
+        // title would insert a duplicate wxID_NONE popup item on MSW.
+        code.AddAuto().NodeName().Str(" = wxMenu()");
+        return true;
+    }
+
     if (code.is_rust())
     {
         // let submenu = Menu::new(""); -- Menu::new(title) (src/menu.rs:190). The constructor title
@@ -111,6 +129,73 @@ bool SubMenuGenerator::AfterChildrenCode(Code& code)
         return true;
     }
 
+    if (code.is_fortran())
+    {
+        // call wx_menu_append_sub(menu, id, "label", submenu, "") -- a subroutine
+        // (wx_menu.f90:265); wx_menu_append_sub_menu returns a wxmenuitem_t that cannot be
+        // discarded. The id is wxID_ANY() when the submenu sets none.
+        code.Str("call wx_menu_append_sub(")
+            .ParentName()
+            .Comma()
+            .Str(has_id ? GetFortranIdExpression(code.node()) : code.FfiConstant("ID_ANY"))
+            .Comma()
+            .QuotedString(prop_label)
+            .Comma()
+            .NodeName()
+            .Comma();
+        if (node->HasValue(prop_help))
+        {
+            code.QuotedString(prop_help);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_julia())
+    {
+        // append_sub!(menu, id, "label", submenu, "") when an id is set (wxmenu_gen.jl:165) or
+        // append_sub_menu(menu, submenu, "label", "") otherwise (wxmenu_gen.jl:39). The kwxJulia
+        // spelling is free-function style with the receiver first; the id is the literal number
+        // for an explicit numeric assignment (id="NAME=number").
+        code.Str(has_id ? "append_sub!(" : "append_sub_menu(").ParentName();
+        if (has_id)
+        {
+            code.Comma()
+                .Str(GetJuliaIdExpression(code.node()))
+                .Comma()
+                .QuotedString(prop_label)
+                .Comma()
+                .NodeName()
+                .Comma();
+            if (node->HasValue(prop_help))
+            {
+                code.QuotedString(prop_help);
+            }
+            else
+            {
+                code.Str("\"\"");
+            }
+        }
+        else
+        {
+            code.Comma().NodeName().Comma().QuotedString(prop_label).Comma();
+            if (node->HasValue(prop_help))
+            {
+                code.QuotedString(prop_help);
+            }
+            else
+            {
+                code.Str("\"\"");
+            }
+        }
+        code.EndFunction();
+        return true;
+    }
+
     if (code.is_rust())
     {
         // menu.append_sub(id, text, &submenu, help) (src/menu.rs:176) or
@@ -123,9 +208,7 @@ bool SubMenuGenerator::AfterChildrenCode(Code& code)
         code.ParentName();
         if (has_id)
         {
-            code.Function("AppendSub(")
-                .Str(GetRustIdExpression(code.node()))
-                .Comma();
+            code.Function("AppendSub(").Str(GetRustIdExpression(code.node())).Comma();
             code.QuotedString(prop_label);
             code.Str(", &");
             code.NodeName();
@@ -142,10 +225,7 @@ bool SubMenuGenerator::AfterChildrenCode(Code& code)
         }
         else
         {
-            code.Function("AppendSubMenu(")
-                .Str("&")
-                .NodeName()
-                .Comma();
+            code.Function("AppendSubMenu(").Str("&").NodeName().Comma();
             code.QuotedString(prop_label);
             code.Comma();
             if (node->HasValue(prop_help))

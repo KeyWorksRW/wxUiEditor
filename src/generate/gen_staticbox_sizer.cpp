@@ -51,6 +51,85 @@ bool StaticBoxSizerGenerator::ConstructionCode(Code& code)
 {
     const Node* node = code.node();
 
+    if (code.is_fortran())
+    {
+        // kwxFortran's wx_static_box_sizer_create takes the wxStaticBox handle
+        // (wx_static_box_sizer.f90:32), so the box is created first and parented to the window the
+        // sizer would have used. The generated box local is `<sizer>_box`.
+        const std::string sizer_name = FfiLocalName(node, GenLang::fortran);
+        const std::string box_name = sizer_name + "_box";
+        code.Str(box_name)
+            .Str(" = wx_static_box_create(")
+            .Str(GetFortranParentRef(code.node()))
+            .Comma()
+            .Str(code.FfiConstant("ID_ANY"))
+            .Comma();
+        if (node->HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.Str(", -1, -1, -1, -1, 0").EndFunction();
+        code.Eol()
+            .Str(sizer_name)
+            .Str(" = wx_static_box_sizer_create(")
+            .Str(box_name)
+            .Comma()
+            .Str(GetFortranFlagExpression(code, node->as_string(prop_orientation)))
+            .EndFunction();
+        if (code.HasValue(prop_minimum_size))
+        {
+            const wxSize min_size = node->as_wxSize(prop_minimum_size);
+            code.Eol()
+                .Str("call wx_sizer_set_min_size(")
+                .Str(sizer_name)
+                .Comma()
+                .itoa(min_size.x)
+                .Comma()
+                .itoa(min_size.y)
+                .EndFunction();
+        }
+        return true;
+    }
+
+    if (code.is_julia())
+    {
+        // kwxJulia's wxStaticBoxSizer takes the wxStaticBox handle (wxstaticboxsizer_gen.jl:3), so
+        // the box is created first and parented to the window the sizer would have used. The
+        // generated box local is `<sizer>_box`, which GetJuliaParentRef() returns for the sizer's
+        // child controls.
+        const std::string sizer_name = FfiLocalName(node, GenLang::julia);
+        const std::string box_name = sizer_name + "_box";
+        // One Str() per statement: CheckLineLength() can insert a break between fragments, which
+        // would split an identifier or the assignment.
+        code.Eol(eol_if_needed).AddAuto().Str(box_name + " = wxStaticBox(");
+        code.Str(GetJuliaParentRef(code.node())).Comma().Str(code.FfiConstant("ID_ANY")).Comma();
+        code.QuotedString(prop_label);
+        // The box itself is created with default geometry (-1, -1, -1, -1, 0); any minimum_size
+        // belongs to the sizer, applied below.
+        code.Str(", -1, -1, -1, -1, 0)");
+        code.Eol().AddAuto().Str(sizer_name + " = wxStaticBoxSizer(");
+        code.Str(box_name).Comma().Str(
+            GetJuliaFlagExpression(code.node(), node->as_string(prop_orientation)));
+        code.EndFunction();
+        if (code.HasValue(prop_minimum_size))
+        {
+            const wxSize min_size = node->as_wxSize(prop_minimum_size);
+            code.Eol()
+                .Str("set_min_size!(")
+                .Str(sizer_name)
+                .Comma()
+                .itoa(min_size.x)
+                .Comma()
+                .itoa(min_size.y)
+                .EndFunction();
+        }
+        return true;
+    }
+
     if (code.is_typescript())
     {
         // createWxStaticBoxSizer takes the wxStaticBox handle (wxStaticBoxSizer_gen.ts:48), so
@@ -207,6 +286,38 @@ bool StaticBoxSizerGenerator::ConstructionCode(Code& code)
 
 bool StaticBoxSizerGenerator::SettingsCode(Code& code)
 {
+    if (code.is_fortran())
+    {
+        // The disabled/hidden flags target the static box the generator created beside the sizer.
+        const std::string box_name = FfiLocalName(code.node(), GenLang::fortran) + "_box";
+        if (code.IsTrue(prop_disabled))
+        {
+            // wx_window_enable() returns logical (wx_window.f90:1705), so the result needs a local.
+            code.Eol().Str("ignored_result = wx_window_enable(").Str(box_name).Str(", .false.)");
+        }
+        if (code.IsTrue(prop_hidden))
+        {
+            // wx_window_hide() returns logical (wx_window.f90:2024).
+            code.Eol().Str("ignored_result = wx_window_hide(").Str(box_name).Str(")");
+        }
+        return true;
+    }
+
+    if (code.is_julia())
+    {
+        // The disabled/hidden flags target the static box the generator created beside the sizer.
+        const std::string box_name = FfiLocalName(code.node(), GenLang::julia) + "_box";
+        if (code.IsTrue(prop_disabled))
+        {
+            code.Eol().Str("enable(").Str(box_name).Str(", false)");
+        }
+        if (code.IsTrue(prop_hidden))
+        {
+            code.Eol().Str("hide(").Str(box_name).EndFunction();
+        }
+        return true;
+    }
+
     if (code.is_typescript())
     {
         const std::string box_name = FfiLocalName(code.node(), GenLang::typescript) + "_box";
@@ -237,11 +348,7 @@ bool StaticBoxSizerGenerator::SettingsCode(Code& code)
         }
         if (code.IsTrue(prop_hidden))
         {
-            code.Eol()
-                .Str("let _ = ")
-                .Str(box_name)
-                .Str(".hide()")
-                .Str(code.get_traits().stmt_end);
+            code.Eol().Str("let _ = ").Str(box_name).Str(".hide()").Str(code.get_traits().stmt_end);
         }
         return true;
     }
@@ -269,6 +376,46 @@ bool StaticBoxSizerGenerator::AfterChildrenCode(Code& code)
         if (parent->is_Gen(gen_wxRibbonPanel))
         {
             code.ParentName().Function("SetSizerAndFit(").NodeName().EndFunction();
+        }
+        else if (code.is_fortran())
+        {
+            // Attach through wx_window_set_sizer/set_sizer_and_fit(window, sizer, .true.)
+            // (wx_window.f90:2352/2359). The owner is the generated parent local; a form-level
+            // parent is the form's own receiver (GetFortranFormVar).
+            const std::string owner = get_ParentName(code.node(), code.get_language()) == "this" ?
+                                          GetFortranFormVar(code.node()->get_Form()) :
+                                          FfiLocalName(parent, GenLang::fortran);
+            const bool use_fit =
+                parent->as_wxSize(prop_size) == wxDefaultSize &&
+                (!parent->is_Type(type_frame_form) || !parent->HasProp(prop_set_sizer_and_fit) ||
+                 parent->as_bool(prop_set_sizer_and_fit));
+            code.Eol()
+                .Str(use_fit ? "call wx_window_set_sizer_and_fit(" : "call wx_window_set_sizer(")
+                .Str(owner)
+                .Comma()
+                .NodeName()
+                .Str(", .true.")
+                .EndFunction();
+        }
+        else if (code.is_julia())
+        {
+            // Attach through Window.set_sizer_and_fit!/set_sizer!(window, sizer, delete_old)
+            // (wxwindow_gen.jl:1637/1644). The owner is the generated parent local; a form-level
+            // parent is the form's own receiver (GetJuliaFormVar).
+            const std::string owner = get_ParentName(code.node(), code.get_language()) == "this" ?
+                                          GetJuliaFormVar(code.node()->get_Form()) :
+                                          FfiLocalName(parent, GenLang::julia);
+            const bool use_fit =
+                parent->as_wxSize(prop_size) == wxDefaultSize &&
+                (!parent->is_Type(type_frame_form) || !parent->HasProp(prop_set_sizer_and_fit) ||
+                 parent->as_bool(prop_set_sizer_and_fit));
+            code.Eol()
+                .Str(use_fit ? "set_sizer_and_fit!(" : "set_sizer!(")
+                .Str(owner)
+                .Comma()
+                .NodeName()
+                .Str(", true")
+                .EndFunction();
         }
         else if (code.is_typescript())
         {

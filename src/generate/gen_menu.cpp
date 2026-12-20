@@ -44,37 +44,24 @@ bool MenuGenerator::ConstructionCode(Code& code)
 
     if (code.is_fortran())
     {
-        // menu = wx_menu_create("&File", 0) -- the kwxFortran factory takes the title and the
-        // style (wx_menu.f90:293). A stock id is not used here: the menu bar's append receives the
-        // label as the bar title.
-        code.NodeName().Str(" = wx_menu_create(");
-        if (code.HasValue(prop_label))
-        {
-            code.QuotedString(prop_label);
-        }
-        else
-        {
-            code.Str("\"\"");
-        }
-        code.Comma().Str("0").EndFunction();
+        // menu = wx_menu_create("", 0) -- the kwxFortran factory takes the title and the style
+        // (wx_menu.f90:292). The constructor title must stay empty: the label is passed to
+        // wx_menu_bar_append(menubar, menu, "&File") in AfterChildrenCode(). On MSW,
+        // wxMenu::Init()/SetTitle() inserts a bold wxID_NONE popup item plus separator for a
+        // non-empty title, and wxMenuBar::Append() calls only the base SetTitle() setter, so a
+        // non-empty constructor title would duplicate the menu label inside the popup.
+        code.NodeName().Str(" = wx_menu_create(\"\", 0)");
         return true;
     }
 
     if (code.is_julia())
     {
-        // menu = wxMenu("&File", 0) -- the kwxJulia factory takes the title and the style
-        // (wxmenu_gen.jl:3). The label is the menu's own title; a stock id is not used here -- the
-        // menu bar's append() receives the label as the bar title.
-        code.AddAuto().NodeName().Str(" = wxMenu(");
-        if (code.HasValue(prop_label))
-        {
-            code.QuotedString(prop_label);
-        }
-        else
-        {
-            code.Str("\"\"");
-        }
-        code.Comma().Str("0").EndFunction();
+        // menu = wxMenu("", 0) -- the constructor title must stay empty: the label is passed to
+        // append(menubar, menu, "&File") in AfterChildrenCode(). On MSW, wxMenu::Init()/SetTitle()
+        // inserts a bold wxID_NONE popup item plus separator for a non-empty title, and
+        // wxMenuBar::Append() calls only the base SetTitle() setter, so a non-empty constructor
+        // title would duplicate the menu label inside the popup.
+        code.AddAuto().NodeName().Str(" = wxMenu(\"\", 0)");
         return true;
     }
 

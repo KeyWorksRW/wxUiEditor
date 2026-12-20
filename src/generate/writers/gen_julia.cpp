@@ -90,8 +90,9 @@ void JuliaCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_type,
     // `Frame`/`Dialog` are not defined by the port, and a return-type annotation is evaluated when
     // the function is defined, so the generated file would not load with those names.
     const bool is_dialog = m_form_node->is_Gen(gen_wxDialog);
+    const bool is_panel = m_form_node->is_Gen(gen_PanelForm);
     const std::string form_var = GetJuliaFormVar(m_form_node);
-    const std::string return_type = is_dialog ? "wxDialog" : "wxFrame";
+    const std::string return_type = is_panel ? "wxPanel" : (is_dialog ? "wxDialog" : "wxFrame");
 
     m_source->writeLine("using WxWidgets");
     if (!m_embedded_images.empty())

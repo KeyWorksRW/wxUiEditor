@@ -172,13 +172,18 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
     if (code.is_fortran())
     {
         // kwxFortran has no wxMenuItem wrapper object in the generated form. A stock id with an
-        // empty label uses `call wx_menu_append_by_id(menu, wxID_EXIT())` (wx_menu.f90:242);
-        // anything else uses
-        // `call wx_menu_append(menu, id, "label", "help", .false.)` (wx_menu.f90:227). Both
+        // empty label uses `call wx_menu_append_by_id(menu, wxID_EXIT())` (wx_menu.f90:241);
+        // a radio item uses `call wx_menu_append_radio_item(menu, id, "label", "help")`
+        // (wx_menu.f90:602), a check item `call wx_menu_append_check_item(...)`
+        // (wx_menu.f90:588), and any other item
+        // `call wx_menu_append(menu, id, "label", "help", .false.)` (wx_menu.f90:226). All of them
         // attach on the call, so nothing is emitted in SettingsCode() for that attach.
         const bool is_stock_id = wxIsStockID(static_cast<wxWindowID>(node->as_id(prop_id)));
         const bool has_label = !node->as_string(prop_label).empty();
-        if (!has_label && is_stock_id)
+        const std::string kind = node->as_string(prop_kind);
+        const bool is_check = kind == "wxITEM_CHECK";
+        const bool is_radio = kind == "wxITEM_RADIO";
+        if (!has_label && is_stock_id && !is_check && !is_radio)
         {
             code.Str("call wx_menu_append_by_id(").ParentName().Comma();
             if (node->as_string(prop_stock_id) != "none")
@@ -192,12 +197,7 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
             }
             else if (node->HasValue(prop_id))
             {
-                std::string id_name(node->as_string(prop_id));
-                if (id_name.starts_with("wx"))
-                {
-                    id_name.erase(0, 2);
-                }
-                code.Str(code.FfiConstant(id_name));
+                code.Str(GetFortranIdExpression(code.node()));
             }
             else
             {
@@ -207,21 +207,19 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
             return true;
         }
 
-        code.Str("call wx_menu_append(").ParentName().Comma();
-        if (node->HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY")
+        if (is_check)
         {
-            std::string id_name(node->as_string(prop_id));
-            if (id_name.starts_with("wx"))
-            {
-                id_name.erase(0, 2);
-            }
-            code.Str(code.FfiConstant(id_name));
+            code.Str("call wx_menu_append_check_item(");
+        }
+        else if (is_radio)
+        {
+            code.Str("call wx_menu_append_radio_item(");
         }
         else
         {
-            code.Str(code.FfiConstant("ID_ANY"));
+            code.Str("call wx_menu_append(");
         }
-        code.Comma();
+        code.ParentName().Comma().Str(GetFortranIdExpression(code.node())).Comma();
         if (has_label)
         {
             if (node->HasValue(prop_shortcut))
@@ -247,15 +245,9 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
         {
             code.Str("\"\"");
         }
-        code.Comma();
-        if (node->as_string(prop_kind) == "wxITEM_CHECK" ||
-            node->as_string(prop_kind) == "wxITEM_RADIO")
+        if (!is_check && !is_radio)
         {
-            code.Str(".true.");
-        }
-        else
-        {
-            code.Str(".false.");
+            code.Comma().Str(".false.");
         }
         code.EndFunction();
         return true;
@@ -269,7 +261,10 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
         // nothing is emitted in SettingsCode() for that attach.
         const bool is_stock_id = wxIsStockID(static_cast<wxWindowID>(node->as_id(prop_id)));
         const bool has_label = !node->as_string(prop_label).empty();
-        if (!has_label && is_stock_id)
+        const std::string kind = node->as_string(prop_kind);
+        const bool is_check = kind == "wxITEM_CHECK";
+        const bool is_radio = kind == "wxITEM_RADIO";
+        if (!has_label && is_stock_id && !is_check && !is_radio)
         {
             // append_by_id!(menu, KwxFFI.ID_EXIT())
             std::string stock_name;
@@ -297,22 +292,23 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
             return true;
         }
 
-        // append!(menu, KwxFFI.ID_ANY(), "label", "", false)
-        code.Str("append!(").ParentName().Comma();
-        if (node->HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY")
+        // append_check_item!(menu, id, "label", "") (wxmenu_gen.jl:453),
+        // append_radio_item!(menu, id, "label", "") (wxmenu_gen.jl:466) or
+        // append!(menu, id, "label", "", false) (wxmenu_gen.jl:126). The check/radio helpers
+        // take no bool argument.
+        if (is_check)
         {
-            std::string id_name(node->as_string(prop_id));
-            if (id_name.starts_with("wx"))
-            {
-                id_name.erase(0, 2);
-            }
-            code.Str(code.FfiConstant(id_name));
+            code.Str("append_check_item!(");
+        }
+        else if (is_radio)
+        {
+            code.Str("append_radio_item!(");
         }
         else
         {
-            code.Str(code.FfiConstant("ID_ANY"));
+            code.Str("append!(");
         }
-        code.Comma();
+        code.ParentName().Comma().Str(GetJuliaIdExpression(code.node())).Comma();
         if (has_label)
         {
             if (node->HasValue(prop_shortcut))
@@ -338,15 +334,9 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
         {
             code.Str("\"\"");
         }
-        code.Comma();
-        if (node->as_string(prop_kind) == "wxITEM_CHECK" ||
-            node->as_string(prop_kind) == "wxITEM_RADIO")
+        if (!is_check && !is_radio)
         {
-            code.True();
-        }
-        else
-        {
-            code.False();
+            code.Comma().False();
         }
         code.EndFunction();
         return true;
@@ -954,6 +944,30 @@ bool MenuItemGenerator::SettingsCode(Code& code)
                 .True()
                 .Str(")")
                 .Str(code.get_traits().stmt_end);
+        }
+        else if (code.is_julia())
+        {
+            // No wxMenuItem wrapper exists; checked state is applied through the owning menu's
+            // check!(menu, id, true) (wxmenu_gen.jl:185).
+            code.Eol(eol_if_empty)
+                .Str("check!(")
+                .ParentName()
+                .Comma()
+                .Str(GetJuliaIdExpression(code.node()))
+                .Comma()
+                .True()
+                .EndFunction();
+        }
+        else if (code.is_fortran())
+        {
+            // No wxMenuItem wrapper exists; checked state is applied through the owning menu's
+            // wx_menu_check(menu, id, .true.) subroutine (wx_menu.f90:285).
+            code.Eol(eol_if_empty)
+                .Str("call wx_menu_check(")
+                .ParentName()
+                .Comma()
+                .Str(GetFortranIdExpression(code.node()))
+                .Str(", .true.)");
         }
         else
         {

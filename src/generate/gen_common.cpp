@@ -776,23 +776,67 @@ std::string GetJuliaFlagExpression(Node* node, std::string_view wx_flags)
         {
             expression += " | ";
         }
+        // wxFIXED_MINSIZE has no accessor in kwxJulia's KwxFFI constants; its wxWidgets mask is
+        // 0x8000, the same mapping the Rust flag emitter uses.
+        if (name == "FIXED_MINSIZE")
+        {
+            expression += "0x8000";
+            continue;
+        }
         const Code constant(node, GenLang::julia);
         expression += constant.FfiConstant(name);
     }
     return expression;
 }
 
+// Returns the literal number of an explicit numeric id assignment (id="NAME=number"), or an empty
+// string when the raw id has no numeric suffix. Shared by the Julia and Fortran id emitters.
+static std::string GetJuliaNumericIdFromProp(std::string_view raw_id)
+{
+    const size_t equal_pos = raw_id.find('=');
+    if (equal_pos == std::string_view::npos)
+    {
+        return {};
+    }
+    std::string_view numeric = raw_id.substr(equal_pos + 1);
+    while (!numeric.empty() && wxue::is_whitespace(numeric.front()))
+    {
+        numeric.remove_prefix(1);
+    }
+    while (!numeric.empty() && wxue::is_whitespace(numeric.back()))
+    {
+        numeric.remove_suffix(1);
+    }
+    if (numeric.empty() || !std::ranges::all_of(numeric,
+                                                [](char character)
+                                                {
+                                                    return character >= '0' && character <= '9';
+                                                }))
+    {
+        return {};
+    }
+    return std::string(numeric);
+}
+
 std::string GetJuliaIdExpression(Node* node)
 {
-    std::string id_name;
+    std::string raw_id;
     if (node->HasValue(prop_id))
     {
-        id_name = node->as_string(prop_id);
+        raw_id = node->as_string(prop_id);
     }
     else
     {
-        id_name = "wxID_ANY";
+        raw_id = "wxID_ANY";
     }
+    // An explicit numeric assignment (id="NAME=number") emits the literal number -- the generated
+    // form has no header defining the sample's id constants.
+    const std::string numeric_id = GetJuliaNumericIdFromProp(raw_id);
+    if (!numeric_id.empty())
+    {
+        return numeric_id;
+    }
+    std::string id_name(raw_id);
     if (id_name.starts_with("wx"))
     {
         id_name.erase(0, 2);
@@ -954,15 +998,23 @@ std::string GetFortranFlagExpression(const Code& code, std::string_view wx_flags
 
 std::string GetFortranIdExpression(Node* node)
 {
-    std::string id_name;
+    std::string raw_id;
     if (node->HasValue(prop_id))
     {
-        id_name = node->as_string(prop_id);
+        raw_id = node->as_string(prop_id);
     }
     else
     {
-        id_name = "wxID_ANY";
+        raw_id = "wxID_ANY";
     }
+    // An explicit numeric assignment (id="NAME=number") emits the literal number -- the generated
+    // form has no header defining the sample's id constants.
+    const std::string numeric_id = GetJuliaNumericIdFromProp(raw_id);
+    if (!numeric_id.empty())
+    {
+        return numeric_id;
+    }
+    std::string id_name(raw_id);
     if (id_name.starts_with("wx"))
     {
         id_name.erase(0, 2);
@@ -1327,6 +1379,13 @@ std::string GetFfiFlagExpression(const Code& code, std::string_view wx_flags)
         if (!expression.empty())
         {
             expression += join;
+        }
+        // wxFIXED_MINSIZE has no accessor in kwxJulia's KwxFFI constants; its wxWidgets mask is
+        // 0x8000.
+        if (language == GenLang::julia && name == "FIXED_MINSIZE")
+        {
+            expression += "0x8000";
+            continue;
         }
         expression += code.FfiConstant(name);
     }

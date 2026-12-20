@@ -28,6 +28,31 @@ wxObject* PanelGenerator::CreateMockup(Node* node, wxObject* parent)
 
 bool PanelGenerator::ConstructionCode(Code& code)
 {
+    if (code.is_fortran())
+    {
+        // panel = wx_panel_create(form_window, wxID_ANY(), -1, -1, -1, -1, 0) (wx_panel.f90:37)
+        code.NodeName().Str(" = wx_panel_create(").Str(GetFortranParentRef(code.node()));
+        code.Comma().Str(GetFortranIdExpression(code.node()));
+        GenFortranWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_julia())
+    {
+        // panel = wxPanel(frame, KwxFFI.ID_ANY(), -1, -1, -1, -1, 0) (wxpanel_gen.jl:3) -- the
+        // parent wrapper, the id, then the geometry and style.
+        code.AddAuto()
+            .NodeName()
+            .Str(" = wxPanel(")
+            .Str(GetJuliaParentRef(code.node()))
+            .Comma()
+            .Str(GetJuliaIdExpression(code.node()));
+        GenJuliaWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+        return true;
+    }
+
     if (code.is_typescript())
     {
         // const panel = createWxPanel(frame.ptr, ID_ANY, -1, -1, -1, -1, 0)!;

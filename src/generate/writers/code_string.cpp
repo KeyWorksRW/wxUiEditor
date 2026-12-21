@@ -19,11 +19,11 @@ Code& Code::as_string(PropName prop_name)
 {
     if (prop_name == prop_id)
     {
-        if (is_typescript() || is_julia() || is_fortran())
+        if (is_typescript() || is_julia() || is_fortran() || is_go())
         {
             // A node can carry an explicit numeric assignment (id="NAME=number"). The generated
-            // form has no header emitting the sample's constants, so TypeScript, Julia and
-            // Fortran use the number.
+            // form has no header emitting the sample's constants, so TypeScript, Julia, Fortran
+            // and Go use the number.
             const std::string raw_id(m_node->as_string(prop_id));
             if (const auto equal_pos = raw_id.find('='); equal_pos != std::string::npos)
             {

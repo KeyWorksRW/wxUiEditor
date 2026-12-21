@@ -7,7 +7,7 @@
 
 #include <wx/panel.h>  // Base header for wxPanel
 
-#include "ffi_names.h"      // GetTypeScriptParentRef
+#include "ffi_names.h"      // GetGoParentRef, GetTypeScriptParentRef
 #include "gen_common.h"     // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"  // Common XRC generating functions
 #include "node.h"           // Node class
@@ -34,6 +34,20 @@ bool PanelGenerator::ConstructionCode(Code& code)
         code.NodeName().Str(" = wx_panel_create(").Str(GetFortranParentRef(code.node()));
         code.Comma().Str(GetFortranIdExpression(code.node()));
         GenFortranWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_go())
+    {
+        // panel := wx.NewPanel(frame.Ptr(), wx.ID_ANY, -1, -1, -1, -1, 0) (panel_gen.go:29)
+        code.NodeName()
+            .Str(" := ")
+            .Str(GetGoFactoryName("wxPanel"))
+            .Str("(")
+            .Str(GetGoParentRef(code.node()));
+        GenGoWindowIdArg(code);
+        GenGoWindowPosSizeStyleArgs(code, "0");
         code.EndFunction();
         return true;
     }

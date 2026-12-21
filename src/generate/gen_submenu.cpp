@@ -43,6 +43,15 @@ bool SubMenuGenerator::ConstructionCode(Code& code)
         return true;
     }
 
+    if (code.is_go())
+    {
+        // submenu := wx.NewMenu("", 0) -- the constructor title stays empty: the label is passed
+        // to AppendSubMenu()/AppendSub() in AfterChildrenCode(). A non-empty title would insert a
+        // duplicate wxID_NONE popup item on MSW (wxMenu::Init()/SetTitle()).
+        code.NodeName().Str(" := wx.NewMenu(\"\", 0)");
+        return true;
+    }
+
     if (code.is_julia())
     {
         // submenu = wxMenu() -- the zero-argument constructor (wxmenu_gen.jl:27). The constructor
@@ -143,6 +152,45 @@ bool SubMenuGenerator::AfterChildrenCode(Code& code)
             .Comma()
             .NodeName()
             .Comma();
+        if (node->HasValue(prop_help))
+        {
+            code.QuotedString(prop_help);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_go())
+    {
+        // menu.AppendSubMenu(submenu.Ptr(), "&Sub", "") (menu_gen.go:25) or, when an id is set,
+        // menu.AppendSub(id, "&Sub", submenu.Ptr(), "") (menu_gen.go:126). The id is the literal
+        // number for an explicit numeric assignment (id="NAME=number").
+        if (node->get_Parent() != nullptr && node->get_Parent()->is_Gen(gen_PopupMenu))
+        {
+            code.FormFunction(has_id ? "AppendSub(" : "AppendSubMenu(");
+        }
+        else
+        {
+            code.ParentName().Function(has_id ? "AppendSub(" : "AppendSubMenu(");
+        }
+        if (has_id)
+        {
+            code.Add(prop_id).Comma();
+            code.QuotedString(prop_label);
+            code.Comma().NodeName().Str(".Ptr()");
+            code.Comma();
+        }
+        else
+        {
+            code.NodeName().Str(".Ptr()");
+            code.Comma();
+            code.QuotedString(prop_label);
+            code.Comma();
+        }
         if (node->HasValue(prop_help))
         {
             code.QuotedString(prop_help);

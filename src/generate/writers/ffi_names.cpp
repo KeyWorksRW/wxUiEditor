@@ -179,7 +179,8 @@ static bool EmitsFfiLocal(const Node* node, GenLang language)
 {
     if (node->is_Gen(gen_submenu))
     {
-        return language == GenLang::typescript || language == GenLang::fortran;
+        return language == GenLang::typescript || language == GenLang::fortran ||
+               language == GenLang::go;
     }
     return !node->is_Form() && !node->is_Gen(gen_wxMenuItem) && !node->is_Gen(gen_separator) &&
            !node->is_Gen(gen_spacer);
@@ -310,6 +311,10 @@ std::string GetGoFormReceiver(Node* form)
     {
         return "state.dialog";
     }
+    if (form && form->is_Gen(gen_PanelForm))
+    {
+        return "state.panel";
+    }
     return "state.frame";
 }
 
@@ -352,10 +357,22 @@ std::string GetGoParentRef(Node* child)
 {
     Node* parent = child ? child->get_Parent() : nullptr;
     // A control inside a sizer is still parented to the container window, not the sizer: the
-    // sizer only positions it. Climb past sizers to the owning form or container.
+    // sizer only positions it. The exception is a wxStaticBoxSizer: its children are parented to
+    // the static box the generator creates beside the sizer (`<sizer>_box`, see
+    // StaticBoxSizerGenerator::ConstructionCode). Climb past sizers to the owning form or
+    // container.
+    const Node* static_box_sizer = nullptr;
     while (parent && parent->is_Sizer())
     {
+        if (static_box_sizer == nullptr && parent->is_Gen(gen_wxStaticBoxSizer))
+        {
+            static_box_sizer = parent;
+        }
         parent = parent->get_Parent();
+    }
+    if (static_box_sizer)
+    {
+        return FfiLocalName(static_box_sizer, GenLang::go) + "_box.Ptr()";
     }
     if (parent && parent->is_Form())
     {

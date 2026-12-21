@@ -67,17 +67,12 @@ bool MenuGenerator::ConstructionCode(Code& code)
 
     if (code.is_go())
     {
-        // menu := wx.NewMenu("&File", 0)
-        code.NodeName().Str(" := wx.NewMenu(");
-        if (code.HasValue(prop_label))
-        {
-            code.QuotedString(prop_label);
-        }
-        else
-        {
-            code.EmptyString();
-        }
-        code.Comma().Str("0").EndFunction();
+        // menu := wx.NewMenu("", 0) -- the constructor title must stay empty: the label is passed
+        // to menubar.Append(menu.Ptr(), "&File") in AfterChildrenCode(). On MSW, wxMenu::Init()/
+        // SetTitle() inserts a bold wxID_NONE popup item plus separator for a non-empty title, and
+        // wxMenuBar::Append() calls only the base SetTitle() setter, so a non-empty constructor
+        // title would duplicate the menu label inside the popup (menu_gen.go:90).
+        code.NodeName().Str(" := wx.NewMenu(\"\", 0)");
         return true;
     }
 

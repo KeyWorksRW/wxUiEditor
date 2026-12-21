@@ -105,6 +105,16 @@ bool PanelFormGenerator::ConstructionCode(Code& code)
         GenFortranWindowPosSizeStyleArgs(code, "0");
         code.EndFunction();
     }
+    else if (code.is_go())
+    {
+        // state.panel = wx.NewPanel(parent, wx.ID_ANY, -1, -1, -1, -1, 0) (panel_gen.go:29). The
+        // form's receiver is `state.panel` (GetGoFormReceiver), which GetGoParentRef() returns for
+        // every child of the form, so `return state.panel` returns the panel to the caller.
+        code.Str(GetGoFormReceiver(code.node())).Str(" = wx.NewPanel(parent");
+        GenGoWindowIdArg(code);
+        GenGoWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+    }
     else if (code.is_julia())
     {
         // panel = wxPanel(parent, KwxFFI.ID_ANY(), -1, -1, -1, -1, 0) (wxpanel_gen.jl:3). The
@@ -202,7 +212,8 @@ bool PanelFormGenerator::SettingsCode(Code& code)
     if (!code.node()->is_PropValue(prop_variant, "normal"))
     {
         const std::string variant_target =
-            code.is_typescript() ? GetTypeScriptFormVar(code.node()) : std::string();
+            code.is_typescript() ? GetTypeScriptFormVar(code.node()) :
+                                   (code.is_go() ? GetGoFormReceiver(code.node()) : std::string());
         if (code.is_fortran())
         {
             // kwxFortran: call wx_window_set_window_variant(form_window, wxWINDOW_VARIANT_SMALL())
@@ -228,6 +239,11 @@ bool PanelFormGenerator::SettingsCode(Code& code)
         else if (code.is_typescript())
         {
             // The wrapper member is on the panel local, not an unqualified method.
+            code.Eol(eol_if_empty).Str(variant_target).Str(".SetWindowVariant(");
+        }
+        else if (code.is_go())
+        {
+            // kwxGO: state.panel.SetWindowVariant(wx.WINDOW_VARIANT_SMALL) (window_gen.go:106).
             code.Eol(eol_if_empty).Str(variant_target).Str(".SetWindowVariant(");
         }
         else
@@ -266,6 +282,11 @@ bool PanelFormGenerator::SettingsCode(Code& code)
     else if (code.is_julia())
     {
         // The kwxJulia factory created the panel; no Create()/super() follows.
+        code.Eol(eol_if_needed);
+    }
+    else if (code.is_go())
+    {
+        // The kwxGO factory created the panel; no Create()/super() follows.
         code.Eol(eol_if_needed);
     }
     else if (code.is_cpp())
@@ -460,6 +481,46 @@ bool PanelFormGenerator::AfterChildrenCode(Code& code)
             .Comma()
             .NodeName(form_sizer)
             .Str(", true")
+            .EndFunction();
+        return true;
+    }
+
+    if (code.is_go())
+    {
+        // kwxGO attaches the panel's first sizer with state.panel.SetSizerAndFit(sizer.Ptr(), true)
+        // or state.panel.SetSizer(sizer.Ptr(), true) (window_gen.go:1260/1264) and sets min/max
+        // size as two integers (window_gen.go:1252/1256).
+        const std::string form_var = GetGoFormReceiver(code.node());
+        if (min_size != wxDefaultSize)
+        {
+            code.Eol(eol_if_empty)
+                .Str(form_var)
+                .Str(".SetMinSize(")
+                .itoa(min_size.x)
+                .Comma()
+                .itoa(min_size.y)
+                .EndFunction();
+        }
+        if (max_size != wxDefaultSize)
+        {
+            code.Eol(eol_if_empty)
+                .Str(form_var)
+                .Str(".SetMaxSize(")
+                .itoa(max_size.x)
+                .Comma()
+                .itoa(max_size.y)
+                .EndFunction();
+        }
+        if (!form_sizer)
+        {
+            return true;
+        }
+        const bool use_fit = size == wxDefaultSize;
+        code.Eol(eol_if_empty)
+            .Str(form_var)
+            .Str(use_fit ? ".SetSizerAndFit(" : ".SetSizer(")
+            .NodeName(form_sizer)
+            .Str(".Ptr(), true")
             .EndFunction();
         return true;
     }

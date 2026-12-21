@@ -274,35 +274,50 @@ void GenGoSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_siz
     source->writeLine(flags);
 
     // The flag chain terminals are separate statements: flags.Expand(), flags.Border(wx.ALL).
+    // The alignment comes from prop_alignment (the same precedence rule Code::ProcessAlignmentFlags
+    // applies), followed by the prop_flags bits.
+    const std::string alignment = item->as_string(prop_alignment);
+    if (!alignment.empty())
+    {
+        const bool center_h = alignment.contains("wxALIGN_CENTER_HORIZONTAL");
+        const bool center_v = alignment.contains("wxALIGN_CENTER_VERTICAL");
+        if (center_h && center_v)
+        {
+            source->writeLine(std::string(flags_name) + ".Centre()");
+        }
+        else if (center_h)
+        {
+            source->writeLine(std::string(flags_name) + ".CentreHorizontal()");
+        }
+        else if (center_v)
+        {
+            source->writeLine(std::string(flags_name) + ".CentreVertical()");
+        }
+        else if (alignment.contains("wxALIGN_CENTER"))
+        {
+            source->writeLine(std::string(flags_name) + ".Centre()");
+        }
+        if (alignment.contains("wxALIGN_LEFT"))
+        {
+            source->writeLine(std::string(flags_name) + ".Left()");
+        }
+        else if (alignment.contains("wxALIGN_RIGHT"))
+        {
+            source->writeLine(std::string(flags_name) + ".Right()");
+        }
+        if (alignment.contains("wxALIGN_TOP"))
+        {
+            source->writeLine(std::string(flags_name) + ".Top()");
+        }
+        else if (alignment.contains("wxALIGN_BOTTOM"))
+        {
+            source->writeLine(std::string(flags_name) + ".Bottom()");
+        }
+    }
     const std::string flags_str = item->as_string(prop_flags);
     if (flags_str.contains("wxEXPAND"))
     {
         source->writeLine(std::string(flags_name) + ".Expand()");
-    }
-    if (flags_str.contains("wxALIGN_CENTER_HORIZONTAL") &&
-        flags_str.contains("wxALIGN_CENTER_VERTICAL"))
-    {
-        source->writeLine(std::string(flags_name) + ".Center()");
-    }
-    else if (flags_str.contains("wxALIGN_CENTER"))
-    {
-        source->writeLine(std::string(flags_name) + ".Center()");
-    }
-    if (flags_str.contains("wxALIGN_LEFT"))
-    {
-        source->writeLine(std::string(flags_name) + ".Left()");
-    }
-    else if (flags_str.contains("wxALIGN_RIGHT"))
-    {
-        source->writeLine(std::string(flags_name) + ".Right()");
-    }
-    if (flags_str.contains("wxALIGN_TOP"))
-    {
-        source->writeLine(std::string(flags_name) + ".Top()");
-    }
-    else if (flags_str.contains("wxALIGN_BOTTOM"))
-    {
-        source->writeLine(std::string(flags_name) + ".Bottom()");
     }
     if (flags_str.contains("wxSHAPED"))
     {
@@ -333,7 +348,9 @@ void GenGoSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_siz
                 {
                     if (!sides.empty())
                     {
-                        sides += "|";
+                        // gofmt puts spaces around `|` when the expression is the sole argument of
+                        // a call, but compacts it when the call takes other arguments too.
+                        sides += " | ";
                     }
                     sides += std::string("wx.") + std::string(side.substr(2));
                 }
@@ -357,7 +374,15 @@ void GenGoSizerItem(WriteCode* source, Node* sizer, Node* item, bool item_is_siz
             }
             else
             {
-                call = std::string(flags_name) + ".BorderSize(" + sides + ", " +
+                // BorderSize takes two arguments, so gofmt keeps the mask compact.
+                std::string compact_sides(sides);
+                size_t compact_pos = compact_sides.find(" | ");
+                while (compact_pos != std::string::npos)
+                {
+                    compact_sides.replace(compact_pos, 3, "|");
+                    compact_pos = compact_sides.find(" | ");
+                }
+                call = std::string(flags_name) + ".BorderSize(" + compact_sides + ", " +
                        std::to_string(border_size) + ")";
             }
             source->writeLine(call);
@@ -1449,6 +1474,23 @@ std::string GetFfiFactoryStyle(const Code& code, std::string_view default_style)
     return result.empty() ? std::string("0") : result;
 }
 
+// gofmt compacts `|` inside a call that takes other arguments too, so a Go style mask passed as one
+// argument of a multi-argument factory call must be emitted without spaces to stay gofmt-clean.
+[[nodiscard]] static std::string CompactGoMask(const GenLang language, std::string mask)
+{
+    if (language != GenLang::go)
+    {
+        return mask;
+    }
+    size_t mask_pos = mask.find(" | ");
+    while (mask_pos != std::string::npos)
+    {
+        mask.replace(mask_pos, 3, "|");
+        mask_pos = mask.find(" | ");
+    }
+    return mask;
+}
+
 void GenFfiPickerStyleArg(Code& code, std::string_view wx_flags, FfiStyleWidth fortran_width,
                           FfiStyleWidth rust_width, bool typescript_bigint)
 {
@@ -1509,7 +1551,7 @@ void GenFfiPickerStyleArg(Code& code, std::string_view wx_flags, FfiStyleWidth f
     }
 
     // Go, Julia and LuaJIT take the plain numeric mask.
-    code.Str(expression);
+    code.Str(CompactGoMask(code.get_language(), expression));
 }
 
 // Returns the literal number of an explicit numeric id assignment (id="NAME=number"), or an empty
@@ -2281,7 +2323,10 @@ void GenFfiWindowCtor(Code& code, std::string_view wx_class, FfiCtorKind kind,
     {
         emit_rearrange_args();
     }
-    code.Comma().Str(GetFfiFactoryStyle(code, default_style));
+    // gofmt compacts `|` inside a multi-argument call, so the Go style mask is emitted compactly.
+    code.Comma().Str(language == GenLang::go ?
+                         CompactGoMask(language, GetFfiFactoryStyle(code, default_style)) :
+                         GetFfiFactoryStyle(code, default_style));
     code.Str(end_suffix).Str(code.get_traits().stmt_end);
 
     if (kind == FfiCtorKind::rearrange)

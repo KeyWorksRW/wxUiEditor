@@ -95,6 +95,48 @@ bool StaticBoxSizerGenerator::ConstructionCode(Code& code)
         return true;
     }
 
+    if (code.is_go())
+    {
+        // kwxGO's wx.NewStaticBoxSizer takes the wxStaticBox handle (staticboxsizer_gen.go:30), so
+        // the box is created first and parented to the window the sizer would have used. The
+        // generated box local is `<sizer>_box`, which GetGoParentRef() returns for the sizer's
+        // child controls.
+        const std::string sizer_name = FfiLocalName(node, GenLang::go);
+        const std::string box_name = sizer_name + "_box";
+        code.Eol(eol_if_needed)
+            .Str(box_name)
+            .Str(" := wx.NewStaticBox(")
+            .Str(GetGoParentRef(code.node()))
+            .Comma()
+            .Str("wx.ID_ANY")
+            .Comma();
+        if (node->HasValue(prop_label))
+        {
+            code.QuotedString(prop_label);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        // The box itself is created with default geometry (-1, -1, -1, -1, 0); any minimum_size
+        // belongs to the sizer, applied below.
+        code.Str(", -1, -1, -1, -1, 0)");
+        code.Eol()
+            .Str(sizer_name)
+            .Str(" := wx.NewStaticBoxSizer(")
+            .Str(box_name)
+            .Str(".Ptr(), ")
+            .Str(GetFfiFlagExpression(code, node->as_string(prop_orientation)))
+            .EndFunction();
+        if (code.HasValue(prop_minimum_size))
+        {
+            // sizer.SetMinSize(width, height) (sizer_gen.go:191) -- integers, not a FromDIP()
+            // wrapper.
+            GenFfiSizerSetMinSize(code, node->as_wxSize(prop_minimum_size));
+        }
+        return true;
+    }
+
     if (code.is_julia())
     {
         // kwxJulia's wxStaticBoxSizer takes the wxStaticBox handle (wxstaticboxsizer_gen.jl:3), so
@@ -303,6 +345,21 @@ bool StaticBoxSizerGenerator::SettingsCode(Code& code)
         return true;
     }
 
+    if (code.is_go())
+    {
+        // The disabled/hidden flags target the static box the generator created beside the sizer.
+        const std::string box_name = FfiLocalName(code.node(), GenLang::go) + "_box";
+        if (code.IsTrue(prop_disabled))
+        {
+            code.Eol().Str(box_name).Str(".Enable(false)");
+        }
+        if (code.IsTrue(prop_hidden))
+        {
+            code.Eol().Str(box_name).Str(".Hide()");
+        }
+        return true;
+    }
+
     if (code.is_julia())
     {
         // The disabled/hidden flags target the static box the generator created beside the sizer.
@@ -395,6 +452,25 @@ bool StaticBoxSizerGenerator::AfterChildrenCode(Code& code)
                 .Comma()
                 .NodeName()
                 .Str(", .true.")
+                .EndFunction();
+        }
+        else if (code.is_go())
+        {
+            // Attach through the wrapper Window.SetSizer/SetSizerAndFit(sizer.Ptr(), deleteOld)
+            // (window_gen.go:1260/1264). The owner is the generated parent local; a form-level
+            // parent is the form's own receiver (GetGoFormReceiver).
+            const std::string owner = get_ParentName(code.node(), code.get_language()) == "this" ?
+                                          GetGoFormReceiver(code.node()->get_Form()) :
+                                          FfiLocalName(parent, GenLang::go);
+            const bool use_fit =
+                parent->as_wxSize(prop_size) == wxDefaultSize &&
+                (!parent->is_Type(type_frame_form) || !parent->HasProp(prop_set_sizer_and_fit) ||
+                 parent->as_bool(prop_set_sizer_and_fit));
+            code.Eol()
+                .Str(owner)
+                .Str(use_fit ? ".SetSizerAndFit(" : ".SetSizer(")
+                .NodeName()
+                .Str(".Ptr(), true")
                 .EndFunction();
         }
         else if (code.is_julia())

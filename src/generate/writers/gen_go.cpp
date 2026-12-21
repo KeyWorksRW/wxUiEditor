@@ -139,6 +139,7 @@ void GoCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_type,
     const std::string entry_name = "new" + info.pascal_name;
     const std::string state_type = info.camel + "State";
     const bool is_dialog = m_form_node->is_Gen(gen_wxDialog);
+    const bool is_panel_form = m_form_node->is_Gen(gen_PanelForm);
 
     m_source->writeLine("package main");
     m_source->writeLine();
@@ -163,6 +164,20 @@ void GoCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_type,
         m_source->writeLine("func " + entry_name + "(parent unsafe.Pointer) *" + info.camel + " {");
         m_source->Indent();
         m_source->writeLine("state := &" + info.camel + "{}");
+    }
+    else if (is_panel_form)
+    {
+        // A PanelForm's state field and return type are the wx.Panel wrapper
+        // (GetGoFormReceiver() returns state.panel for the same reason).
+        m_source->writeLine("type " + state_type + " struct {");
+        m_source->Indent();
+        m_source->writeLine("panel *wx.Panel");
+        m_source->Unindent();
+        m_source->writeLine("}");
+        m_source->writeLine();
+        m_source->writeLine("func " + entry_name + "(parent unsafe.Pointer) *wx.Panel {");
+        m_source->Indent();
+        m_source->writeLine("state := &" + state_type + "{}");
     }
     else
     {
@@ -189,7 +204,18 @@ void GoCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_type,
     GenConstruction(m_form_node);
 
     m_source->writeLine();
-    m_source->writeLine(is_dialog ? "return state" : "return state.frame");
+    if (is_dialog)
+    {
+        m_source->writeLine("return state");
+    }
+    else if (is_panel_form)
+    {
+        m_source->writeLine("return state.panel");
+    }
+    else
+    {
+        m_source->writeLine("return state.frame");
+    }
     m_source->Unindent();
     m_source->writeLine("}");
 

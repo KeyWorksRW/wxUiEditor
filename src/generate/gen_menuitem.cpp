@@ -345,13 +345,18 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
     if (code.is_go())
     {
         // kwxGO has no wxMenuItem wrapper object in the generated form. A stock id with an empty
-        // label uses menu.AppendById(wx.ID_EXIT); anything else uses
-        // menu.Append(wx.ID_ANY, "label", "", false). Both attach on the call, so nothing is
-        // emitted in SettingsCode() for that attach.
+        // label uses menu.AppendById(wx.ID_EXIT); a check item uses AppendCheckItem(id, "label",
+        // "") (menu_gen.go:323), a radio item AppendRadioItem(id, "label", "") (menu_gen.go:331),
+        // and any other item Append(id, "label", "", false) (menu_gen.go:102). Both attach on the
+        // call, so nothing is emitted in SettingsCode() for that attach. The id is the literal
+        // number for an explicit numeric assignment (id="NAME=number").
         const bool is_stock_id = wxIsStockID(static_cast<wxWindowID>(node->as_id(prop_id)));
         const bool has_label = !node->as_string(prop_label).empty();
+        const std::string kind = node->as_string(prop_kind);
+        const bool is_check = kind == "wxITEM_CHECK";
+        const bool is_radio = kind == "wxITEM_RADIO";
         code.ParentName();
-        if (!has_label && is_stock_id)
+        if (!has_label && is_stock_id && !is_check && !is_radio)
         {
             code.Function("AppendById(");
             if (node->as_string(prop_stock_id) != "none")
@@ -370,7 +375,7 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
             return true;
         }
 
-        code.Function("Append(");
+        code.Function(is_check ? "AppendCheckItem(" : is_radio ? "AppendRadioItem(" : "Append(");
         if (node->HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY")
         {
             code.Add(prop_id);
@@ -405,15 +410,9 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
         {
             code.Str("\"\"");
         }
-        code.Comma();
-        if (node->as_string(prop_kind) == "wxITEM_CHECK" ||
-            node->as_string(prop_kind) == "wxITEM_RADIO")
+        if (!is_check && !is_radio)
         {
-            code.True();
-        }
-        else
-        {
-            code.False();
+            code.Comma().False();
         }
         code.EndFunction();
         return true;
@@ -944,6 +943,18 @@ bool MenuItemGenerator::SettingsCode(Code& code)
                 .True()
                 .Str(")")
                 .Str(code.get_traits().stmt_end);
+        }
+        else if (code.is_go())
+        {
+            // No wxMenuItem wrapper exists; checked state is applied through the owning menu's
+            // Check(id, true) member (menu_gen.go:138).
+            code.Eol(eol_if_empty)
+                .ParentName()
+                .Function("Check(")
+                .Add(prop_id)
+                .Comma()
+                .True()
+                .EndFunction();
         }
         else if (code.is_julia())
         {

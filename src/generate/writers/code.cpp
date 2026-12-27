@@ -4,7 +4,7 @@
 // Copyright: Copyright (c) 2022-2026 KeyWorks Software (Ralph Walden)
 // License:   Apache License -- see ../../LICENSE
 /////////////////////////////////////////////////////////////////////////////
-// CR: [12-11-2026]
+// CR: [12-27-2026]
 
 /*
 
@@ -337,6 +337,63 @@ void Code::Init(Node* node, GenLang language)
     }
 }
 
+bool Code::is_in_line_comment(size_t pos) const
+{
+    if (!m_traits || m_traits->line_comment.empty() || pos == 0 || pos > size())
+    {
+        return false;
+    }
+
+    // Traits store the comment prefix with a trailing space (e.g. "// ") -- only the marker
+    // itself is needed here.
+    std::string_view marker = m_traits->line_comment;
+    while (!marker.empty() && wxue::is_whitespace(marker.back()))
+    {
+        marker.remove_suffix(1);
+    }
+    if (marker.empty())
+    {
+        return false;
+    }
+
+    // Walk back to the start of the line containing pos.
+    size_t line_start = pos;
+    while (line_start > 0 && at(line_start - 1) != '\n')
+    {
+        --line_start;
+    }
+
+    char quote = '\0';
+    for (size_t i = line_start; i < pos; ++i)
+    {
+        const char ch = at(i);
+        if (quote != '\0')
+        {
+            if (ch == '\\')
+            {
+                ++i;  // skip the escaped character
+            }
+            else if (ch == quote)
+            {
+                quote = '\0';
+            }
+            continue;
+        }
+        if (ch == '\'' || ch == '"')
+        {
+            quote = ch;
+            continue;
+        }
+        // Only a complete marker that ends at or before pos counts as a comment.
+        if (marker.size() <= (pos - i) && compare(i, marker.size(), marker) == 0)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 Code& Code::CheckLineLength(size_t next_str_size)
 {
     if (m_indent)
@@ -346,6 +403,12 @@ Code& Code::CheckLineLength(size_t next_str_size)
 
     if (m_auto_break && size() > m_minimum_length && size() + next_str_size > m_break_at)
     {
+        // Never wrap inside a single-line comment: the continuation would be emitted without
+        // a comment marker, making it code instead of a comment in every target language.
+        if (is_in_line_comment(size()))
+        {
+            return *this;
+        }
         if (back() == ' ')
         {
             pop_back();
@@ -502,6 +565,12 @@ void Code::CloseFontBrace()
 void Code::InsertLineBreak(size_t cur_pos)
 {
     ASSERT(cur_pos > 1 && cur_pos <= size());
+    // Breaking inside a single-line comment would emit the continuation as code, so leave the
+    // line intact even if it exceeds the configured length.
+    if (is_in_line_comment(cur_pos))
+    {
+        return;
+    }
     // Eol().Tab() -- the break CheckLineLength() emits -- adds m_indent tabs plus one, so an
     // insertion-only break has to produce the same indentation or wrapped argument lists
     // would not line up. If a break already begins at cur_pos (CheckLineLength() wrapped this

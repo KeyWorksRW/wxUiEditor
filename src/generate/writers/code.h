@@ -4,6 +4,7 @@
 // Copyright: Copyright (c) 2022-2025 KeyWorks Software (Ralph Walden)
 // License:   Apache License -- see ../../LICENSE
 /////////////////////////////////////////////////////////////////////////////
+// CR: [12-27-2026]
 
 /*
 
@@ -776,6 +777,10 @@ protected:
 private:
     // Helper method for initialization (static as it doesn't need instance data)
     [[nodiscard]] static size_t GetLineBreakLength(GenLang language);
+
+    // Returns true if pos falls inside a single-line comment: the current language's
+    // line-comment marker appears before pos on the same line, outside a quoted literal.
+    [[nodiscard]] bool is_in_line_comment(size_t pos) const;
 
     // Helper methods for Function()
     void AddFunctionNoOperatorWithWx(wxue::string_view text);

@@ -137,6 +137,33 @@ bool StaticBoxSizerGenerator::ConstructionCode(Code& code)
         return true;
     }
 
+    if (code.is_luajit())
+    {
+        // kwxLuaJIT's wxStaticBoxSizer.Create takes the wxStaticBox handle
+        // (wxstaticboxsizer_gen.lua:22), so the box is created first and parented to the window the
+        // sizer would have used. The generated box local is `<sizer>_box`, which
+        // GetLuaJITParentRef() returns for the sizer's child controls.
+        const std::string sizer_name = FfiLocalName(node, GenLang::luajit);
+        const std::string box_name = sizer_name + "_box";
+        // One Str() per statement: CheckLineLength() can insert a break between fragments, which
+        // would split an identifier or the assignment.
+        code.Eol(eol_if_needed).AddAuto().Str(box_name + " = wx_classes.wxStaticBox.Create(");
+        code.Str(GetLuaJITParentRef(code.node())).Comma().Str("wx.ID_ANY").Comma();
+        code.QuotedString(prop_label);
+        // The box itself is created with default geometry (-1, -1, -1, -1, 0); any minimum_size
+        // belongs to the sizer, applied below.
+        code.Str(", -1, -1, -1, -1, 0)");
+        code.Eol().AddAuto().Str(sizer_name + " = wx_classes.wxStaticBoxSizer.Create(");
+        code.Str(box_name).Comma().Str(
+            GetLuaJITFlagExpression(code.node(), node->as_string(prop_orientation)));
+        code.EndFunction();
+        if (code.HasValue(prop_minimum_size))
+        {
+            GenFfiSizerSetMinSize(code, node->as_wxSize(prop_minimum_size));
+        }
+        return true;
+    }
+
     if (code.is_julia())
     {
         // kwxJulia's wxStaticBoxSizer takes the wxStaticBox handle (wxstaticboxsizer_gen.jl:3), so
@@ -360,6 +387,21 @@ bool StaticBoxSizerGenerator::SettingsCode(Code& code)
         return true;
     }
 
+    if (code.is_luajit())
+    {
+        // The disabled/hidden flags target the static box the generator created beside the sizer.
+        const std::string box_name = FfiLocalName(code.node(), GenLang::luajit) + "_box";
+        if (code.IsTrue(prop_disabled))
+        {
+            code.Eol().Str(box_name).Function("Enable(").False().EndFunction();
+        }
+        if (code.IsTrue(prop_hidden))
+        {
+            code.Eol().Str(box_name).Function("Hide(").EndFunction();
+        }
+        return true;
+    }
+
     if (code.is_julia())
     {
         // The disabled/hidden flags target the static box the generator created beside the sizer.
@@ -471,6 +513,25 @@ bool StaticBoxSizerGenerator::AfterChildrenCode(Code& code)
                 .Str(use_fit ? ".SetSizerAndFit(" : ".SetSizer(")
                 .NodeName()
                 .Str(".Ptr(), true")
+                .EndFunction();
+        }
+        else if (code.is_luajit())
+        {
+            // Attach through Window:SetSizerAndFit(sizer, deleteOld) / :SetSizer(sizer, deleteOld)
+            // (wxwindow_gen.lua:1211/1207). The owner is the generated parent local; a form-level
+            // parent is the form's own receiver (GetLuaJITFormVar).
+            const std::string owner = get_ParentName(code.node(), code.get_language()) == "this" ?
+                                          GetLuaJITFormVar(code.node()->get_Form()) :
+                                          FfiLocalName(parent, GenLang::luajit);
+            const bool use_fit =
+                parent->as_wxSize(prop_size) == wxDefaultSize &&
+                (!parent->is_Type(type_frame_form) || !parent->HasProp(prop_set_sizer_and_fit) ||
+                 parent->as_bool(prop_set_sizer_and_fit));
+            code.Eol()
+                .Str(owner)
+                .Function(use_fit ? "SetSizerAndFit(" : "SetSizer(")
+                .NodeName()
+                .Str(", true")
                 .EndFunction();
         }
         else if (code.is_julia())

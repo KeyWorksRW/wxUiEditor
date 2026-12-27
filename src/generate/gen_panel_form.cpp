@@ -147,6 +147,18 @@ bool PanelFormGenerator::ConstructionCode(Code& code)
         GenTypeScriptWindowPosSizeStyleArgs(code, "0", false);
         code.Str(")!").Str(code.get_traits().stmt_end);
     }
+    else if (code.is_luajit())
+    {
+        // local panel = wx_classes.wxPanel.Create(parent, wx.ID_ANY, -1, -1, -1, -1, 0)
+        // (wxpanel_gen.lua:22). The form's local is `panel` (GetLuaJITFormVar), which
+        // GetLuaJITParentRef() returns for every child of the form.
+        code.Str("local ")
+            .Str(GetLuaJITFormVar(code.node()))
+            .Str(" = wx_classes.wxPanel.Create(parent");
+        code.Comma().Str(GetLuaJITIdExpression(code.node()));
+        GenLuaJITWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+    }
     else if (code.is_ruby())
     {
         code.Add("class ").NodeName().Add(" < Wx::Panel").Eol();
@@ -212,8 +224,10 @@ bool PanelFormGenerator::SettingsCode(Code& code)
     if (!code.node()->is_PropValue(prop_variant, "normal"))
     {
         const std::string variant_target =
-            code.is_typescript() ? GetTypeScriptFormVar(code.node()) :
-                                   (code.is_go() ? GetGoFormReceiver(code.node()) : std::string());
+            code.is_typescript() ?
+                GetTypeScriptFormVar(code.node()) :
+                (code.is_go() ? GetGoFormReceiver(code.node()) :
+                                (code.is_luajit() ? GetLuaJITFormVar(code.node()) : std::string()));
         if (code.is_fortran())
         {
             // kwxFortran: call wx_window_set_window_variant(form_window, wxWINDOW_VARIANT_SMALL())
@@ -245,6 +259,11 @@ bool PanelFormGenerator::SettingsCode(Code& code)
         {
             // kwxGO: state.panel.SetWindowVariant(wx.WINDOW_VARIANT_SMALL) (window_gen.go:106).
             code.Eol(eol_if_empty).Str(variant_target).Str(".SetWindowVariant(");
+        }
+        else if (code.is_luajit())
+        {
+            // kwxLuaJIT: panel:SetWindowVariant(wx.WINDOW_VARIANT_SMALL) (wxwindow_gen.lua:116).
+            code.Eol(eol_if_empty).Str(variant_target).Function("SetWindowVariant(");
         }
         else
         {
@@ -287,6 +306,11 @@ bool PanelFormGenerator::SettingsCode(Code& code)
     else if (code.is_go())
     {
         // The kwxGO factory created the panel; no Create()/super() follows.
+        code.Eol(eol_if_needed);
+    }
+    else if (code.is_luajit())
+    {
+        // The kwxLuaJIT factory created the panel; no Create()/super() follows.
         code.Eol(eol_if_needed);
     }
     else if (code.is_cpp())
@@ -479,6 +503,46 @@ bool PanelFormGenerator::AfterChildrenCode(Code& code)
             .Str(use_fit ? "set_sizer_and_fit!(" : "set_sizer!(")
             .Str(form_var)
             .Comma()
+            .NodeName(form_sizer)
+            .Str(", true")
+            .EndFunction();
+        return true;
+    }
+
+    if (code.is_luajit())
+    {
+        // kwxLuaJIT attaches the panel's first sizer with panel:SetSizerAndFit(sizer, true)
+        // or panel:SetSizer(sizer, true) (wxwindow_gen.lua:1211/1207) and sets min/max size as
+        // two integers (wxwindow_gen.lua:1199/1203).
+        const std::string form_var = GetLuaJITFormVar(code.node());
+        if (min_size != wxDefaultSize)
+        {
+            code.Eol()
+                .Str(form_var)
+                .Function("SetMinSize(")
+                .itoa(min_size.x)
+                .Comma()
+                .itoa(min_size.y)
+                .EndFunction();
+        }
+        if (max_size != wxDefaultSize)
+        {
+            code.Eol()
+                .Str(form_var)
+                .Function("SetMaxSize(")
+                .itoa(max_size.x)
+                .Comma()
+                .itoa(max_size.y)
+                .EndFunction();
+        }
+        if (!form_sizer)
+        {
+            return true;
+        }
+        const bool use_fit = size == wxDefaultSize;
+        code.Eol()
+            .Str(form_var)
+            .Function(use_fit ? "SetSizerAndFit(" : "SetSizer(")
             .NodeName(form_sizer)
             .Str(", true")
             .EndFunction();

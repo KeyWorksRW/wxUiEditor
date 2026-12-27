@@ -1004,9 +1004,13 @@ void Code::GenMinMaxSize()
     if (is_luajit())
     {
         // kwxLuaJIT's Window:SetMinSize/SetMaxSize take two integers, not a wxSize
-        // (wxwindow_gen.lua:1199/1203). allow_minmax is false for a form, so the receiver is
-        // always the node itself (the form's own minimum size is emitted by
-        // FrameCommon/DialogForm).
+        // (wxwindow_gen.lua:1199/1203). A form is skipped here: its receiver is the form variable
+        // (`panel` for a PanelForm), which PanelFormGenerator::AfterChildrenCode/FrameCommon emits
+        // after the children exist, and NodeName() would spell the form's class name instead.
+        if (m_node->is_Form())
+        {
+            return;
+        }
         if (allow_minmax && m_node->as_wxSize(prop_minimum_size) != wxDefaultSize)
         {
             const wxSize min_size = m_node->as_wxSize(prop_minimum_size);

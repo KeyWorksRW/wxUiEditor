@@ -61,6 +61,16 @@ bool SubMenuGenerator::ConstructionCode(Code& code)
         return true;
     }
 
+    if (code.is_luajit())
+    {
+        // local submenu = wx_classes.wxMenu.Create("", 0) -- the kwxLuaJIT factory takes the title
+        // and the style (wxmenu_gen.lua:31). The constructor title stays empty: the label is
+        // passed to AppendSubMenu()/AppendSub() in AfterChildrenCode(). On MSW a non-empty title
+        // would insert a duplicate wxID_NONE popup item inside the submenu.
+        code.Str("local ").NodeName().Str(" = wx_classes.wxMenu.Create(\"\", 0)");
+        return true;
+    }
+
     if (code.is_rust())
     {
         // let submenu = Menu::new(""); -- Menu::new(title) (src/menu.rs:190). The constructor title
@@ -190,6 +200,39 @@ bool SubMenuGenerator::AfterChildrenCode(Code& code)
             code.Comma();
             code.QuotedString(prop_label);
             code.Comma();
+        }
+        if (node->HasValue(prop_help))
+        {
+            code.QuotedString(prop_help);
+        }
+        else
+        {
+            code.Str("\"\"");
+        }
+        code.EndFunction();
+        return true;
+    }
+
+    if (code.is_luajit())
+    {
+        // menu:AppendSubMenu(submenu, "label", "") (wxmenu_gen.lua:50) or, when an id is set,
+        // menu:AppendSub(id, "label", submenu, "") (wxmenu_gen.lua:139).
+        if (node->get_Parent() != nullptr && node->get_Parent()->is_Gen(gen_PopupMenu))
+        {
+            code.FormFunction(has_id ? "AppendSub(" : "AppendSubMenu(");
+        }
+        else
+        {
+            code.ParentName().Function(has_id ? "AppendSub(" : "AppendSubMenu(");
+        }
+        if (has_id)
+        {
+            code.Str(GetLuaJITIdExpression(code.node())).Comma();
+            code.QuotedString(prop_label).Comma().NodeName().Comma();
+        }
+        else
+        {
+            code.NodeName().Comma().QuotedString(prop_label).Comma();
         }
         if (node->HasValue(prop_help))
         {

@@ -78,19 +78,13 @@ bool MenuGenerator::ConstructionCode(Code& code)
 
     if (code.is_luajit())
     {
-        // menu = wx_classes.wxMenu.Create("&File", 0) -- the kwxLuaJIT factory takes the title and
-        // the style (wxmenu_gen.lua:31). The label is the menu's own title; a stock id is not used
-        // here -- the menu bar's append receives the label as the bar title.
-        code.Str("local ").NodeName().Str(" = wx_classes.wxMenu.Create(");
-        if (code.HasValue(prop_label))
-        {
-            code.QuotedString(prop_label);
-        }
-        else
-        {
-            code.Str("\"\"");
-        }
-        code.Comma().Str("0").EndFunction();
+        // menu = wx_classes.wxMenu.Create("", 0) -- the kwxLuaJIT factory takes the title and the
+        // style (wxmenu_gen.lua:31). The constructor title must stay empty: the label is passed to
+        // menubar:Append(menu, "&File") in AfterChildrenCode(). On MSW, wxMenu::Init()/SetTitle()
+        // inserts a bold wxID_NONE popup item plus separator for a non-empty title, and
+        // wxMenuBar::Append() calls only the base SetTitle() setter, so a non-empty constructor
+        // title would duplicate the menu label inside the popup.
+        code.Str("local ").NodeName().Str(" = wx_classes.wxMenu.Create(\"\", 0)");
         return true;
     }
 

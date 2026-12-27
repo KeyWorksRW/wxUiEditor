@@ -67,6 +67,21 @@ bool PanelGenerator::ConstructionCode(Code& code)
         return true;
     }
 
+    if (code.is_luajit())
+    {
+        // local panel = wx_classes.wxPanel.Create(frame, wx.ID_ANY, -1, -1, -1, -1, 0)
+        // (wxpanel_gen.lua:22) -- the parent wrapper, the id, then the geometry and style.
+        code.AddAuto()
+            .NodeName()
+            .Str(" = wx_classes.wxPanel.Create(")
+            .Str(GetLuaJITParentRef(code.node()))
+            .Comma()
+            .Str(GetLuaJITIdExpression(code.node()));
+        GenLuaJITWindowPosSizeStyleArgs(code, "0");
+        code.EndFunction();
+        return true;
+    }
+
     if (code.is_typescript())
     {
         // const panel = createWxPanel(frame.ptr, ID_ANY, -1, -1, -1, -1, 0)!;

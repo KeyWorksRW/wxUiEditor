@@ -506,6 +506,15 @@ bool GetLanguageIndentWithTabs(GenLang language)
 
 LanguageTraits::MethodCase GetLanguageMethodCase(GenLang language)
 {
+    if (language == GenLang::luajit)
+    {
+        // Every kwxLuaJIT module table member is spelled in PascalCase (`function M:SetTitle(
+        // ...` in wxframe_gen.lua:79) and no snake_case or camelCase member exists to call. The
+        // project's lua_function_case property defaults to snake_case, so it cannot be honored
+        // here; the default stays PascalCase whatever the project sets.
+        return LanguageTraits::MethodCase::pascal_case;
+    }
+
     const LanguageTraits* traits = GetLanguageTraits(language);
     const LanguageTraits::MethodCase default_case =
         traits ? traits->method_case : LanguageTraits::MethodCase::pascal_case;

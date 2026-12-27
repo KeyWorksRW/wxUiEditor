@@ -1197,10 +1197,46 @@ std::string GetLuaJITFlagExpression(Node* node, std::string_view wx_flags)
         {
             expression += " + ";
         }
+        // kwxLuaJIT's kwxffi_constants_gen.lua exports no FIXED_MINSIZE accessor; its
+        // wxWidgets mask is 0x8000, the same mapping the Julia and Rust flag emitters use.
+        if (name == "FIXED_MINSIZE")
+        {
+            expression += "0x8000";
+            continue;
+        }
         const Code constant(node, GenLang::luajit);
         expression += constant.FfiConstant(name);
     }
     return expression;
+}
+
+// Returns the literal number of an explicit numeric id assignment (id="NAME=number"), or an empty
+// string when the raw id has no numeric suffix.
+static std::string GetLuaJITNumericIdFromProp(std::string_view raw_id)
+{
+    const size_t equal_pos = raw_id.find('=');
+    if (equal_pos == std::string_view::npos)
+    {
+        return {};
+    }
+    std::string_view numeric = raw_id.substr(equal_pos + 1);
+    while (!numeric.empty() && wxue::is_whitespace(numeric.front()))
+    {
+        numeric.remove_prefix(1);
+    }
+    while (!numeric.empty() && wxue::is_whitespace(numeric.back()))
+    {
+        numeric.remove_suffix(1);
+    }
+    if (numeric.empty() || !std::ranges::all_of(numeric,
+                                                [](char character)
+                                                {
+                                                    return character >= '0' && character <= '9';
+                                                }))
+    {
+        return {};
+    }
+    return std::string(numeric);
 }
 
 std::string GetLuaJITIdExpression(Node* node)
@@ -1213,6 +1249,13 @@ std::string GetLuaJITIdExpression(Node* node)
     else
     {
         id_name = "wxID_ANY";
+    }
+    // An explicit numeric assignment (id="NAME=number") emits the literal number -- the generated
+    // form has no table defining the sample's id constants.
+    const std::string numeric_id = GetLuaJITNumericIdFromProp(id_name);
+    if (!numeric_id.empty())
+    {
+        return numeric_id;
     }
     if (id_name.starts_with("wx") && id_name.size() > 2)
     {
@@ -1405,9 +1448,9 @@ std::string GetFfiFlagExpression(const Code& code, std::string_view wx_flags)
         {
             expression += join;
         }
-        // wxFIXED_MINSIZE has no accessor in kwxJulia's KwxFFI constants; its wxWidgets mask is
-        // 0x8000.
-        if (language == GenLang::julia && name == "FIXED_MINSIZE")
+        // wxFIXED_MINSIZE has no accessor in kwxJulia's KwxFFI constants and none in kwxLuaJIT's
+        // kwxffi_constants_gen.lua; its wxWidgets mask is 0x8000.
+        if ((language == GenLang::julia || language == GenLang::luajit) && name == "FIXED_MINSIZE")
         {
             expression += "0x8000";
             continue;

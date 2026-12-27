@@ -421,12 +421,17 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
     if (code.is_luajit())
     {
         // kwxLuaJIT has no wxMenuItem wrapper object in the generated form. A stock id with an
-        // empty label uses menu:AppendById(wx.ID_EXIT) (wxmenu_gen.lua:123); anything else uses
-        // menu:Append(id, "label", "", false) (wxmenu_gen.lua:115). Both attach on the call, so
-        // nothing is emitted in SettingsCode() for that attach.
+        // empty label and a normal kind uses menu:AppendById(wx.ID_EXIT) (wxmenu_gen.lua:123); a
+        // check item uses AppendCheckItem(id, "label", "") (wxmenu_gen.lua:320), a radio item
+        // AppendRadioItem(id, "label", "") (wxmenu_gen.lua:328), and any other item
+        // menu:Append(id, "label", "", false) (wxmenu_gen.lua:115). The id is the literal number
+        // for an explicit numeric assignment (id="NAME=number").
         const bool is_stock_id = wxIsStockID(static_cast<wxWindowID>(node->as_id(prop_id)));
         const bool has_label = !node->as_string(prop_label).empty();
-        if (!has_label && is_stock_id)
+        const std::string kind = node->as_string(prop_kind);
+        const bool is_check = kind == "wxITEM_CHECK";
+        const bool is_radio = kind == "wxITEM_RADIO";
+        if (!has_label && is_stock_id && !is_check && !is_radio)
         {
             std::string stock_name;
             if (node->as_string(prop_stock_id) != "none")
@@ -452,20 +457,9 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
             return true;
         }
 
-        code.ParentName().Function("Append(");
-        if (node->HasValue(prop_id) && node->as_string(prop_id) != "wxID_ANY")
-        {
-            std::string id_name(node->as_string(prop_id));
-            if (id_name.starts_with("wx") && id_name.size() > 2)
-            {
-                id_name.erase(0, 2);
-            }
-            code.Str(code.FfiConstant(id_name));
-        }
-        else
-        {
-            code.Str(code.FfiConstant("ID_ANY"));
-        }
+        code.ParentName().Function(is_check ? "AppendCheckItem(" :
+                                              (is_radio ? "AppendRadioItem(" : "Append("));
+        code.Str(GetLuaJITIdExpression(code.node()));
         code.Comma();
         if (has_label)
         {
@@ -492,15 +486,9 @@ bool MenuItemGenerator::ConstructionCode(Code& code)
         {
             code.Str("\"\"");
         }
-        code.Comma();
-        if (node->as_string(prop_kind) == "wxITEM_CHECK" ||
-            node->as_string(prop_kind) == "wxITEM_RADIO")
+        if (!is_check && !is_radio)
         {
-            code.True();
-        }
-        else
-        {
-            code.False();
+            code.Comma().False();
         }
         code.EndFunction();
         return true;
@@ -965,6 +953,18 @@ bool MenuItemGenerator::SettingsCode(Code& code)
                 .ParentName()
                 .Comma()
                 .Str(GetJuliaIdExpression(code.node()))
+                .Comma()
+                .True()
+                .EndFunction();
+        }
+        else if (code.is_luajit())
+        {
+            // No wxMenuItem wrapper exists; checked state is applied through the owning menu's
+            // Check(id, check) member (wxmenu_gen.lua:151).
+            code.Eol(eol_if_empty)
+                .ParentName()
+                .Function("Check(")
+                .Str(GetLuaJITIdExpression(code.node()))
                 .Comma()
                 .True()
                 .EndFunction();

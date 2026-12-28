@@ -195,10 +195,13 @@ void PropGridPanel::ModifyEmbeddedProperty(NodeProperty* node_prop, wxPGProperty
     // property formatted it
     wxString value = m_prop_grid->GetPropertyValue(grid_prop).GetString();
     wxue::StringVector parts(value.utf8_string(), BMP_PROP_SEPARATOR, wxue::TRIM::both);
-    // If the image field is empty, then the entire property needs to be cleared
+    // If the image field is empty, then the entire property needs to be cleared. Return here
+    // because parts has no IndexImage entry, so none of the logic below can use it.
     if (parts.size() <= IndexImage || parts[IndexImage].empty())
     {
         value.clear();
+        ModifyProperty(node_prop, value);
+        return;
     }
     if (!value.starts_with("Art"))
     {

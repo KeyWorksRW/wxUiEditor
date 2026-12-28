@@ -182,6 +182,13 @@ static bool EmitsFfiLocal(const Node* node, GenLang language)
         return language == GenLang::typescript || language == GenLang::fortran ||
                language == GenLang::go || language == GenLang::luajit;
     }
+    // A pseudo toolbar child emits a call on its parent toolbar and declares no wrapper local of
+    // its own; reserving a name for it would rename an unrelated control for no reason. (Its
+    // `var_name` is also the node's only name, so before this it was declared as an unknown type.)
+    if (IsFfiToolBarChild(node))
+    {
+        return false;
+    }
     return !node->is_Form() && !node->is_Gen(gen_wxMenuItem) && !node->is_Gen(gen_separator) &&
            !node->is_Gen(gen_spacer);
 }
@@ -310,6 +317,18 @@ std::string GetFfiDeclClass(Node* node)
         return "wxBitmapButton";
     }
     return std::string(node->get_DeclName());
+}
+
+bool IsFfiToolBarChild(const Node* node)
+{
+    if (node == nullptr)
+    {
+        return false;
+    }
+    return node->is_Gen(gen_auitool) || node->is_Gen(gen_auitool_label) ||
+           node->is_Gen(gen_auitool_spacer) || node->is_Gen(gen_auitool_stretchable) ||
+           node->is_Gen(gen_tool) || node->is_Gen(gen_tool_dropdown) ||
+           node->is_Gen(gen_toolSeparator) || node->is_Gen(gen_toolStretchable);
 }
 
 std::string GetGoFormReceiver(Node* form)

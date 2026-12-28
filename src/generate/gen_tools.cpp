@@ -204,6 +204,19 @@ int ToolGenerator::GenXrcObject(Node* node, pugi::xml_node& object, size_t xrc_f
 bool ToolSeparatorGenerator::ConstructionCode(Code& code)
 {
     auto* node = code.node();
+
+    // The six kwxFFI lanes call the parent's AddSeparator() -- an argument-less member that returns
+    // the tool-item wrapper, which Fortran captures in its per-class scratch local. A ribbon
+    // separator has no FFI spelling (wxRibbonToolBar declares AddSeparator, but nothing here
+    // emits a ribbon tool in the kwx lanes), so it falls through.
+    if (code.is_ffi() && node->get_Parent() && node->get_Parent()->is_ToolBar())
+    {
+        code.Eol(eol_if_needed);
+        GenFfiToolBarItemCall(
+            code, { GetFfiToolBarClassName(node->get_Parent()), "AddSeparator", "add_separator" });
+        return true;
+    }
+
     if (node->is_Parent(gen_wxToolBar) || node->is_Parent(gen_wxRibbonToolBar) ||
         node->is_Parent(gen_wxAuiToolBar))
     {
@@ -260,6 +273,29 @@ wxue::string ToolSeparatorGenerator::GetRubyHelpText(Node* /* node */)
 bool ToolStretchableGenerator::ConstructionCode(Code& code)
 {
     auto* node = code.node();
+
+    // The six kwxFFI lanes call the parent's AddStretchableSpace() (wxToolBar) or
+    // AddStretchSpacer(proportion) (wxAuiToolBar) -- both return the tool-item wrapper.
+    if (code.is_ffi() && node->get_Parent() && node->get_Parent()->is_ToolBar())
+    {
+        code.Eol(eol_if_needed);
+        if (node->is_Parent(gen_wxAuiToolBar))
+        {
+            GenFfiAuiToolFixedItem(code,
+                                   { "wxAuiToolBar", "AddStretchSpacer", "add_stretch_spacer" },
+                                   [&](Code& args)
+                                   {
+                                       args.itoa(node->as_int(prop_proportion));
+                                   });
+        }
+        else
+        {
+            GenFfiToolBarItemCall(code,
+                                  { "wxToolBar", "AddStretchableSpace", "add_stretchable_space" });
+        }
+        return true;
+    }
+
     if (node->is_Parent(gen_wxToolBar))
     {
         code.ParentName().Function("AddStretchableSpace(").EndFunction();

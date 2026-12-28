@@ -2378,6 +2378,876 @@ void GenFfiWindowCtor(Code& code, std::string_view wx_class, FfiCtorKind kind,
     }
 }
 
+std::string_view GetFfiFortranItemLocal(std::string_view wx_class)
+{
+    // A wxToolBar member returns wxtoolbartoolbase_t, a wxAuiToolBar member wxauitoolbaritem_t.
+    // Both are derived types that Fortran cannot discard, so each class owns its own fixed scratch
+    // local (gen_fortran.cpp declares the one the form's calls need).
+    if (wx_class == "wxToolBar")
+    {
+        return FFI_FORTRAN_TOOLBAR_ITEM_LOCAL;
+    }
+    return FFI_FORTRAN_AUI_ITEM_LOCAL;
+}
+
+void GenFfiWindowCtorLongStyle(Code& code, std::string_view wx_class,
+                               std::string_view default_style)
+{
+    Node* node = code.node();
+    const GenLang language = code.get_language();
+    const std::string style_mask = GetFfiFactoryStyle(code, default_style);
+
+    switch (language)
+    {
+        case GenLang::go:
+            // aui_tool_bar := wx.NewAuiToolBar(parent.Ptr(), wx.ID_ANY, -1, -1, -1, -1,
+            //     wx.AUI_TB_DEFAULT_STYLE|wx.AUI_TB_PLAIN_BACKGROUND)
+            code.NodeName()
+                .Str(" := ")
+                .Str(GetGoFactoryName(wx_class))
+                .Str("(")
+                .Str(GetGoParentRef(node));
+            GenGoWindowIdArg(code);
+            GenFfiWindowPosSizeArgs(code);
+            code.Comma()
+                .Str(CompactGoMask(language, style_mask))
+                .Str(")")
+                .Str(code.get_traits().stmt_end);
+            break;
+
+        case GenLang::fortran:
+            // aui_tool_bar = wx_aui_tool_bar_create(parent, wxID_ANY(), -1, -1, -1, -1,
+            //     int(ior(wxAUI_TB_DEFAULT_STYLE(), wxAUI_TB_PLAIN_BACKGROUND()), kind=c_long))
+            // The wrapper's style dummy is integer(c_long) (wx_aui_tool_bar.f90:146) while the
+            // constants are integer(c_int), so the mask is converted.
+            code.NodeName()
+                .Str(" = ")
+                .Str(MakeIdentifier(wx_class, GenLang::fortran))
+                .Str("_create(")
+                .Str(GetFortranParentRef(node));
+            code.Comma().Str(GetFortranIdExpression(node));
+            GenFfiWindowPosSizeArgs(code);
+            code.Comma().Str("int(" + style_mask + ", kind=c_long)").Str(")");
+            break;
+
+        case GenLang::julia:
+            // aui_tool_bar = wxAuiToolBar(parent, KwxFFI.ID_ANY(), -1, -1, -1, -1,
+            //     KwxFFI.AUI_TB_DEFAULT_STYLE() | KwxFFI.AUI_TB_PLAIN_BACKGROUND())
+            code.AddAuto().NodeName().Str(" = ").Str(wx_class).Str("(").Str(
+                GetJuliaParentRef(node));
+            code.Comma().Str(GetJuliaIdExpression(node));
+            GenFfiWindowPosSizeArgs(code);
+            code.Comma().Str(style_mask).Str(")");
+            break;
+
+        case GenLang::luajit:
+            // local aui_tool_bar = wx_classes.wxAuiToolBar.Create(parent, wx.ID_ANY, -1, -1, -1,
+            //     -1, wx.AUI_TB_DEFAULT_STYLE + wx.AUI_TB_PLAIN_BACKGROUND)
+            code.AddAuto()
+                .NodeName()
+                .Str(" = wx_classes.")
+                .Str(wx_class)
+                .Str(".Create(")
+                .Str(GetLuaJITParentRef(node));
+            code.Comma().Str(GetLuaJITIdExpression(node));
+            GenFfiWindowPosSizeArgs(code);
+            code.Comma().Str(style_mask).Str(")");
+            break;
+
+        case GenLang::rust:
+            {
+                // let aui_tool_bar = AuiToolBar::new_full(&parent, constants::ID_ANY(),
+                //     Point { x: -1, y: -1 }, Size { width: -1, height: -1 },
+                //     constants::AUI_TB_DEFAULT_STYLE() as std::os::raw::c_long);
+                // The style dummy is c_long (src/aui_tool_bar.rs:71) while the constant accessors
+                // yield i32, so the mask is cast; a multi-piece mask must be parenthesized because
+                // `as` binds tighter than `|`.
+                const wxPoint position = node->as_wxPoint(prop_pos);
+                wxSize size = node->as_wxSize(prop_size);
+                if (size == wxDefaultSize)
+                {
+                    size = node->as_wxSize(prop_minimum_size);
+                }
+                const int pos_x = position == wxDefaultPosition ? -1 : position.x;
+                const int pos_y = position == wxDefaultPosition ? -1 : position.y;
+                const int size_w = size == wxDefaultSize ? -1 : size.x;
+                const int size_h = size == wxDefaultSize ? -1 : size.y;
+                std::string rust_style = style_mask;
+                if (rust_style.find(" | ") != std::string::npos)
+                {
+                    rust_style = "(" + rust_style + ") as std::os::raw::c_long";
+                }
+                else
+                {
+                    rust_style = rust_style + " as std::os::raw::c_long";
+                }
+                code.Str("let ")
+                    .NodeName()
+                    .Str(" = ")
+                    .Str(GetRustFactoryName(wx_class))
+                    .Str("::new_full(")
+                    .Str(GetRustParentRef(node))
+                    .Str(", ")
+                    .Str(GetRustIdExpression(node))
+                    .Str(", wx::support::Point { x: ")
+                    .itoa(pos_x)
+                    .Str(", y: ")
+                    .itoa(pos_y)
+                    .Str(" }, wx::support::Size { width: ")
+                    .itoa(size_w)
+                    .Str(", height: ")
+                    .itoa(size_h)
+                    .Str(" }, ")
+                    .Str(rust_style)
+                    .Str(")")
+                    .Str(code.get_traits().stmt_end);
+                break;
+            }
+
+        default:  // GenLang::typescript
+            // const aui_tool_bar = createWxAuiToolBar(parent.ptr, ID_ANY, -1, -1, -1, -1,
+            //     BigInt(AUI_TB_DEFAULT_STYLE))!;
+            // The factory declares `style: bigint` (wxAuiToolBar_gen.ts:491) and returns a nullable
+            // wrapper, so the mask is wrapped and the result asserted.
+            code.Str("const ")
+                .NodeName()
+                .Str(" = ")
+                .Str(GetTypeScriptFactoryName(wx_class))
+                .Str("(")
+                .Str(GetTypeScriptParentRef(node))
+                .Str(", ");
+            if (node->HasValue(prop_id))
+            {
+                code.Add(prop_id);
+            }
+            else
+            {
+                code.Add("wxID_ANY");
+            }
+            GenFfiWindowPosSizeArgs(code);
+            code.Comma()
+                .Str("BigInt(" + style_mask + ")")
+                .Str(")!")
+                .Str(code.get_traits().stmt_end);
+            break;
+    }
+}
+
+void GenFfiNoArgCall(Code& code, const FfiNoArgCall& call)
+{
+    const GenLang language = code.get_language();
+
+    switch (language)
+    {
+        case GenLang::fortran:
+            {
+                const std::string function_name =
+                    std::string(MakeIdentifier(call.wx_class, language)) + "_" +
+                    ConvertToSnakeCase(call.method);
+                if (call.fortran_result == FfiFortranResult::item)
+                {
+                    code.Str(GetFfiFortranItemLocal(call.wx_class)).Str(" = ");
+                }
+                else if (call.fortran_result == FfiFortranResult::logical)
+                {
+                    code.Str("ignored_result = ");
+                }
+                else if (call.fortran_result == FfiFortranResult::integer)
+                {
+                    code.Str("ignored_int = ");
+                }
+                else
+                {
+                    code.Str("call ");
+                }
+                code.Str(function_name).Str("(").Str(call.receiver).Str(")");
+                break;
+            }
+
+        case GenLang::julia:
+            // realize(tb)
+            code.Str(call.julia_method).Str("(").Str(call.receiver).Str(")");
+            break;
+
+        case GenLang::rust:
+            // tb.realize();
+            code.Str(call.receiver)
+                .Str(".")
+                .Str(ConvertToSnakeCase(call.method))
+                .Str("()")
+                .Str(code.get_traits().stmt_end);
+            break;
+
+        case GenLang::luajit:
+            // tb:Realize()
+            code.Str(call.receiver).Str(":").Str(call.method).Str("()");
+            break;
+
+        default:  // GenLang::go, GenLang::typescript
+            // tb.Realize() / tb.Realize();
+            code.Str(call.receiver)
+                .Str(".")
+                .Str(call.method)
+                .Str("()")
+                .Str(code.get_traits().stmt_end);
+            break;
+    }
+}
+
+// The node's own id, spelled for the binding: each lane has its own constant style and its own
+// numeric-id rule (id="NAME=number" emits the literal). The helper exists because the four
+// per-language id emitters are file-local to gen_common.cpp and the toolbar emitters need all six.
+void GenFfiIdArg(Code& code)
+{
+    Node* node = code.node();
+    switch (code.get_language())
+    {
+        case GenLang::julia:
+            code.Str(GetJuliaIdExpression(node));
+            break;
+        case GenLang::fortran:
+            code.Str(GetFortranIdExpression(node));
+            break;
+        case GenLang::luajit:
+            code.Str(GetLuaJITIdExpression(node));
+            break;
+        case GenLang::rust:
+            code.Str(GetRustIdExpression(node));
+            break;
+        default:  // GenLang::go, GenLang::typescript
+            if (node->HasValue(prop_id))
+            {
+                code.Add(prop_id);
+            }
+            else
+            {
+                code.Add("wxID_ANY");
+            }
+            break;
+    }
+}
+
+// The wx class a toolbar node is: the wrapper class whose member a child node calls. A toolbar
+// parent is either a wxAuiToolBar or a wxToolBar, and the node types map one-to-one onto them.
+std::string_view GetFfiToolBarClassName(const Node* toolbar)
+{
+    if (toolbar->is_Gen(gen_wxToolBar) || toolbar->is_Gen(gen_ToolBar))
+    {
+        return "wxToolBar";
+    }
+    return "wxAuiToolBar";
+}
+
+// The receiver expression for a call made by a toolbar child node: the local the toolbar's own
+// construction declared. No lane borrows it here -- Rust's inherent methods borrow the receiver
+// automatically, while the ARGUMENTS (`&slider`) are what need the `&`.
+[[nodiscard]] static std::string FfiToolBarReceiver(const Node* toolbar, GenLang language)
+{
+    return FfiLocalName(toolbar, language);
+}
+
+void GenFfiToolBarItemCall(Code& code, const FfiToolBarCall& call,
+                           const std::function<void(Code&)>& emit_args)
+{
+    // The receiver is the node's PARENT toolbar: a toolbar child adds itself to the container, so
+    // the call is made on the container's local, not the child's. A node that IS the toolbar (the
+    // Realize call) uses its own local.
+    const Node* node = code.node();
+    const Node* parent = node->get_Parent();
+    const Node* receiver_node = (parent != nullptr && parent->is_ToolBar()) ? parent : node;
+    const GenLang language = code.get_language();
+    const std::string receiver(FfiToolBarReceiver(receiver_node, language));
+
+    switch (language)
+    {
+        case GenLang::fortran:
+            {
+                // Receiver-first module function; the result is a derived type Fortran cannot
+                // discard, so it is assigned to the scratch local the class owns.
+                code.Str(GetFfiFortranItemLocal(call.wx_class))
+                    .Str(" = ")
+                    .Str(MakeIdentifier(call.wx_class, GenLang::fortran))
+                    .Str("_")
+                    .Str(ConvertToSnakeCase(call.method))
+                    .Str("(")
+                    .Str(receiver);
+                if (emit_args)
+                {
+                    code.Comma();
+                    emit_args(code);
+                }
+                code.Str(")");
+                break;
+            }
+
+        case GenLang::julia:
+            // add_control(tb, control, label) -- receiver first, no operator.
+            code.Str(call.julia_method).Str("(").Str(receiver);
+            if (emit_args)
+            {
+                code.Comma();
+                emit_args(code);
+            }
+            code.Str(")");
+            break;
+
+        case GenLang::luajit:
+            // tb:AddControl(control, label)
+            code.Str(receiver).Str(":").Str(call.method).Str("(");
+            if (emit_args)
+            {
+                emit_args(code);
+            }
+            code.Str(")");
+            break;
+
+        case GenLang::rust:
+            // tb.add_control(&control, label);
+            code.Str(receiver).Str(".").Str(ConvertToSnakeCase(call.method)).Str("(");
+            if (emit_args)
+            {
+                emit_args(code);
+            }
+            code.Str(")").Str(code.get_traits().stmt_end);
+            break;
+
+        default:  // GenLang::go, GenLang::typescript
+            // tb.AddControl(control.Ptr(), label)
+            code.Str(receiver).Str(".").Str(call.method).Str("(");
+            if (emit_args)
+            {
+                emit_args(code);
+            }
+            code.Str(")").Str(code.get_traits().stmt_end);
+            break;
+    }
+}
+
+void GenFfiAuiToolFixedItem(Code& code, const FfiToolBarCall& call,
+                            const std::function<void(Code&)>& emit_args)
+{
+    // A wxAuiToolBar fixed item (label, spacer, stretch spacer) is added to the toolbar the node is
+    // parented to; every Add* member returns a wxAuiToolBarItem, which Fortran assigns to the
+    // aui_item scratch local.
+    code.Eol(eol_if_needed);
+    GenFfiToolBarItemCall(code, call, emit_args);
+}
+
+void GenFfiToolBarAddControl(Code& code)
+{
+    const Node* control = code.node();
+    const std::string_view toolbar_class = GetFfiToolBarClassName(control->get_Parent());
+
+    // AddControl(control, label): the control's own wrapper (Go and TypeScript take its
+    // .Ptr()/.ptr, the other four the wrapper itself), and an empty label string.
+    code.Eol(eol_if_needed);
+    GenFfiToolBarItemCall(code, { toolbar_class, "AddControl", "add_control" },
+                          [&](Code& args)
+                          {
+                              const GenLang language = code.get_language();
+                              if (language == GenLang::go)
+                              {
+                                  args.NodeName().Str(".Ptr()");
+                              }
+                              else if (language == GenLang::typescript)
+                              {
+                                  args.NodeName().Str(".ptr");
+                              }
+                              else if (language == GenLang::rust)
+                              {
+                                  args.Str("&").NodeName();
+                              }
+                              else
+                              {
+                                  args.NodeName();
+                              }
+                              args.Comma().QuotedString(wxue::string());
+                          });
+}
+
+// What a tool's bitmap expression is, which decides whether the lane wraps it: an Art bundle is
+// a wxBitmapBundle object (Go .Ptr(), TypeScript .ptr), an SVG/embedded one is the raw base64
+// handle the factories return, and an unset bitmap property is the binding's empty bundle (no
+// binding exports wxNullBitmap).
+enum class FfiToolBitmap : std::uint8_t
+{
+    none,  // no bitmap property: the binding's empty bundle
+    art,   // a wxBitmapBundle wrapper from the art provider
+    raw,   // a raw base64 handle (SVG/embedded bundle)
+};
+
+// Emits the code that builds a wxBitmapBundle for a tool's bitmap property and adapts it to the
+// form the lane's Add* member declares. `wrapper_local` is the Fortran local the handle is
+// materialized in (a function result cannot satisfy the class(wxbitmapbundle_t) dummy).
+// The per-lane spelling:
+//   Go         a wrapper needs .Ptr() (add_tool* declares unsafe.Pointer)
+//   TypeScript a wrapper needs .ptr, a raw Pointer is passed as-is
+//   Julia      a wrapper is passed as-is, a raw Ptr{Cvoid} is also passed as-is
+//   LuaJIT     a wrapper or a raw pointer is passed as-is (the module unwraps with _H.ptr)
+//   Rust       a wrapper needs &, the raw handle is not wrapped
+//   Fortran    returns `wrapper_local` (the handle the caller materialized before the call)
+static void EmitFfiToolBarBundle(Code& code, std::string_view bundle, FfiToolBitmap bitmap_kind,
+                                 const std::string& wrapper_local)
+{
+    const GenLang language = code.get_language();
+    const bool is_art = (bitmap_kind == FfiToolBitmap::art);
+
+    if (bitmap_kind == FfiToolBitmap::none)
+    {
+        // An unset bitmap property is the binding's empty bundle, not wxNullBitmap (which no
+        // binding exports).
+        switch (language)
+        {
+            case GenLang::go:
+                code.Str("wx.NewBitmapBundleDefault().Ptr()");
+                break;
+            case GenLang::typescript:
+                code.Str("createWxBitmapBundleDefault()!.ptr");
+                break;
+            case GenLang::julia:
+                code.Str("wxBitmapBundle()");
+                break;
+            case GenLang::luajit:
+                code.Str("wx_classes.wxBitmapBundle.CreateDefault()");
+                break;
+            case GenLang::rust:
+                code.Str("&BitmapBundle::create_default()");
+                break;
+            default:  // GenLang::fortran
+                code.Str(wrapper_local);
+                break;
+        }
+        return;
+    }
+
+    switch (language)
+    {
+        case GenLang::go:
+            // The art-provider result is an owned *BitmapBundle, and the SVG/base64 factory
+            // returns a *BitmapBundle too; add_tool* declares unsafe.Pointer, so .Ptr().
+            code.Str(bundle).Str(".Ptr()");
+            break;
+
+        case GenLang::typescript:
+            // The art-provider result is a wxBitmapBundle wrapper (already `!`-asserted), and the
+            // factory declares `bitmap: Pointer`. The SVG/base64 helpers already yield a Pointer.
+            code.Str(bundle);
+            if (is_art)
+            {
+                code.Str(".ptr");
+            }
+            break;
+
+        case GenLang::julia:
+            // Both the art wrapper and the SVG/base64 Ptr{Cvoid} satisfy the add_tool* bitmap
+            // dummy (`Union{wxBitmapBundle, Nothing}` / Ptr{Cvoid}), so neither is adapted.
+            code.Str(bundle);
+            break;
+
+        case GenLang::luajit:
+            // The wrapper tables unwrap the bitmap with _H.ptr(bitmap) inside the module.
+            code.Str(bundle);
+            break;
+
+        case GenLang::rust:
+            // add_tool* takes &impl WxBitmapBundle; the bundle expression already .unwrap()s the
+            // Option, so & reborrows the temporary for the duration of the statement.
+            code.Str("&").Str(bundle);
+            break;
+
+        default:  // GenLang::fortran
+            code.Str(wrapper_local);
+            break;
+    }
+}
+
+void GenFfiAuiToolCode(Code& code)
+{
+    Node* node = code.node();
+    const Node* toolbar = node->get_Parent();
+    const GenLang language = code.get_language();
+    const std::string receiver(FfiToolBarReceiver(toolbar, language));
+
+    // The bitmap property as the wrapper expression Code::Bundle() builds for this lane. An Art
+    // bundle is a wrapper object; an SVG/embedded one is a raw base64 handle.
+    const bool has_bitmap = node->HasValue(prop_bitmap);
+    std::string bundle;
+    if (has_bitmap)
+    {
+        Code bundle_code(node, language);
+        bundle_code.Bundle(wxue::string(node->as_string(prop_bitmap)));
+        bundle = bundle_code.GetCode();
+    }
+    const bool is_art = has_bitmap && node->as_string(prop_bitmap).contains("Art");
+    const FfiToolBitmap bitmap_kind = !has_bitmap ? FfiToolBitmap::none :
+                                      is_art      ? FfiToolBitmap::art :
+                                                    FfiToolBitmap::raw;
+
+    const std::string label(node->HasValue(prop_label) ? std::string(node->as_string(prop_label)) :
+                                                         std::string());
+    const std::string short_help(
+        node->HasValue(prop_tooltip) ? std::string(node->as_string(prop_tooltip)) : std::string());
+    const std::string long_help(node->HasValue(prop_statusbar) ?
+                                    std::string(node->as_string(prop_statusbar)) :
+                                    std::string());
+    const std::string kind(node->HasValue(prop_kind) ? std::string(node->as_string(prop_kind)) :
+                                                       std::string("wxITEM_NORMAL"));
+
+    // A tool whose initial state is not the normal one must have its returned wxAuiToolBarItem
+    // held in the node's local so SetState() can be called on it (the same condition the C++
+    // emitter uses for `need_variable_result`). The wrapper local is also the only handle to the
+    // item, because the Add* member returns it.
+    const bool has_initial_state =
+        node->is_Gen(gen_auitool) && node->HasProp(prop_initial_state) &&
+        node->as_string(prop_initial_state) != "wxAUI_BUTTON_STATE_NORMAL";
+
+    // wxAuiToolBar declares AddToolByLabelBundle (id, label, bitmap, short help, kind) for a tool
+    // whose long help is unset; wxToolBar declares only AddToolBundle, which takes the disabled
+    // bitmap, the kind, both help strings and the client data. "wxToolBar" here is either the
+    // container node or the ToolBar form node.
+    const bool toolbar_parent =
+        toolbar != nullptr && (toolbar->is_Gen(gen_wxToolBar) || toolbar->is_Gen(gen_ToolBar));
+    const bool use_label_bundle = !toolbar_parent && long_help.empty();
+
+    // The Fortran scratch locals: the item the call returns, the bitmap handle, and the empty
+    // bundle that stands in for the disabled face when the member takes one.
+    const std::string item_local(
+        GetFfiFortranItemLocal(toolbar_parent ? "wxToolBar" : "wxAuiToolBar"));
+    const std::string fortran_bundle_local = item_local + "_bundle";
+    const std::string fortran_disabled_bundle_local = item_local + "_disabled_bundle";
+
+    // Fortran: materialize the handles in declared locals before the call -- the wrapper's bitmap
+    // dummy is class(wxbitmapbundle_t), which a function result cannot satisfy.
+    if (language == GenLang::fortran)
+    {
+        if (!has_bitmap)
+        {
+            code.Str(fortran_bundle_local).Str(" = wx_bitmap_bundle_create_default()").Eol();
+        }
+        else if (is_art)
+        {
+            code.Str(fortran_bundle_local).Str(" = ").Str(bundle).Eol();
+        }
+        else
+        {
+            // The SVG/base64 emitters return the raw c_ptr from the C interface
+            // (wxBitmapBundle_CreateFromBase64, kwxffi_gdi.f90), which only fills the handle's
+            // ptr member -- the shape gen_static_bmp.cpp emits.
+            code.Str(fortran_bundle_local).Str("%ptr = ").Str(bundle).Eol();
+        }
+        if (!use_label_bundle)
+        {
+            code.Str(fortran_disabled_bundle_local)
+                .Str(" = wx_bitmap_bundle_create_default()")
+                .Eol();
+        }
+    }
+
+    auto emit_bundle_arg = [&](bool disabled_face)
+    {
+        if (language == GenLang::fortran)
+        {
+            code.Str(disabled_face ? fortran_disabled_bundle_local : fortran_bundle_local);
+            return;
+        }
+        // The disabled face is an empty bundle in every lane (wxNullBitmap in the C++ path).
+        if (disabled_face)
+        {
+            EmitFfiToolBarBundle(code, {}, FfiToolBitmap::none, fortran_bundle_local);
+            return;
+        }
+        EmitFfiToolBarBundle(code, bundle, bitmap_kind, fortran_bundle_local);
+    };
+
+    code.Eol(eol_if_needed);
+
+    // The two member signatures differ in more than the bundle: AddToolByLabelBundle takes
+    // (id, label, bitmap, short help, kind) -- five args, short help BEFORE kind -- while
+    // AddToolBundle takes (id, label, bitmap, disabled bitmap, kind, short help, long help,
+    // client data). Every lane's `emit_args(bool label_bundle)` call below follows that order.
+    if (language == GenLang::fortran)
+    {
+        code.Str(item_local)
+            .Str(toolbar_parent ? " = wx_tool_bar_" : " = wx_aui_tool_bar_")
+            .Str(use_label_bundle ? "add_tool_by_label_bundle(" : "add_tool_bundle(")
+            .Str(receiver)
+            .Comma()
+            .Str(GetFortranIdExpression(node))
+            .Comma();
+        code.QuotedString(wxue::string(label)).Comma();
+        emit_bundle_arg(false);
+        if (use_label_bundle)
+        {
+            code.Comma().QuotedString(wxue::string(short_help)).Comma();
+            code.Str(GetFfiWxConstant(code, kind));
+        }
+        else
+        {
+            code.Comma();
+            emit_bundle_arg(true);
+            code.Comma().Str(GetFfiWxConstant(code, kind)).Comma();
+            code.QuotedString(wxue::string(short_help)).Comma();
+            code.QuotedString(wxue::string(long_help)).Comma().Str("no_client_data");
+        }
+        code.Str(")");
+        // The art-provider bundle is owned and the constructor copies it, so it is released right
+        // after the call (kwxFortran/samples/aui/aui.f90:3512-3514).
+        code.Eol().Str("call wx_bitmap_bundle_delete(").Str(fortran_bundle_local).Str(")");
+        if (!use_label_bundle)
+        {
+            code.Eol()
+                .Str("call wx_bitmap_bundle_delete(")
+                .Str(fortran_disabled_bundle_local)
+                .Str(")");
+        }
+    }
+    else if (language == GenLang::julia)
+    {
+        if (has_initial_state)
+        {
+            code.AddAuto().NodeName().Str(" = ");
+        }
+        code.Str(use_label_bundle ? "add_tool_by_label_bundle(" : "add_tool_bundle(")
+            .Str(receiver)
+            .Comma()
+            .Str(GetJuliaIdExpression(node))
+            .Comma();
+        code.QuotedString(wxue::string(label)).Comma();
+        emit_bundle_arg(false);
+        if (use_label_bundle)
+        {
+            code.Comma().QuotedString(wxue::string(short_help)).Comma();
+            code.Str(GetFfiWxConstant(code, kind));
+        }
+        else
+        {
+            code.Comma();
+            emit_bundle_arg(true);
+            code.Comma().Str(GetFfiWxConstant(code, kind)).Comma();
+            code.QuotedString(wxue::string(short_help)).Comma();
+            code.QuotedString(wxue::string(long_help)).Comma().Str("nothing");
+        }
+        code.Str(")");
+    }
+    else if (language == GenLang::luajit)
+    {
+        if (has_initial_state)
+        {
+            code.AddAuto().NodeName().Str(" = ");
+        }
+        code.Str(receiver)
+            .Str(use_label_bundle ? ":AddToolByLabelBundle(" : ":AddToolBundle(")
+            .Str(GetLuaJITIdExpression(node))
+            .Comma();
+        code.QuotedString(wxue::string(label)).Comma();
+        emit_bundle_arg(false);
+        if (use_label_bundle)
+        {
+            code.Comma().QuotedString(wxue::string(short_help)).Comma();
+            code.Str(GetFfiWxConstant(code, kind));
+        }
+        else
+        {
+            code.Comma();
+            emit_bundle_arg(true);
+            code.Comma().Str(GetFfiWxConstant(code, kind)).Comma();
+            code.QuotedString(wxue::string(short_help)).Comma();
+            code.QuotedString(wxue::string(long_help)).Comma().Str("nil");
+        }
+        code.Str(")").Str(code.get_traits().stmt_end);
+    }
+    else if (language == GenLang::rust)
+    {
+        if (has_initial_state)
+        {
+            code.Str("let ").NodeName().Str(" = ");
+        }
+        code.Str(receiver)
+            .Str(use_label_bundle ? ".add_tool_by_label_bundle(" : ".add_tool_bundle(")
+            .Str(GetRustIdExpression(node))
+            .Comma();
+        code.QuotedString(wxue::string(label)).Comma();
+        emit_bundle_arg(false);
+        if (use_label_bundle)
+        {
+            code.Comma().QuotedString(wxue::string(short_help)).Comma();
+            code.Str(GetFfiWxConstant(code, kind));
+        }
+        else
+        {
+            code.Comma();
+            emit_bundle_arg(true);
+            code.Comma().Str(GetFfiWxConstant(code, kind)).Comma();
+            code.QuotedString(wxue::string(short_help)).Comma();
+            // `&impl WxObject`: NO_PARENT is the wrapper's null-object sentinel.
+            code.QuotedString(wxue::string(long_help)).Comma().Str("&NO_PARENT");
+        }
+        code.Str(")").Str(code.get_traits().stmt_end);
+    }
+    else if (language == GenLang::typescript)
+    {
+        // The Add* members declare `label: string | Pointer` and wrap a plain string themselves
+        // (wxAuiToolBar_gen.ts:72), so the literal is passed as-is.
+        if (has_initial_state)
+        {
+            code.Str("const ").NodeName().Str(" = ");
+        }
+        code.Str(receiver).Str(use_label_bundle ? ".AddToolByLabelBundle(" : ".AddToolBundle(");
+        GenFfiIdArg(code);
+        code.Comma();
+        code.QuotedString(wxue::string(label)).Comma();
+        emit_bundle_arg(false);
+        if (use_label_bundle)
+        {
+            code.Comma().QuotedString(wxue::string(short_help)).Comma();
+            code.Str(GetFfiWxConstant(code, kind));
+        }
+        else
+        {
+            code.Comma();
+            emit_bundle_arg(true);
+            code.Comma().Str(GetFfiWxConstant(code, kind)).Comma();
+            code.QuotedString(wxue::string(short_help)).Comma();
+            code.QuotedString(wxue::string(long_help)).Comma().Str("null");
+        }
+        code.Str(")").Str(code.get_traits().stmt_end);
+    }
+    else  // GenLang::go
+    {
+        if (has_initial_state)
+        {
+            code.NodeName().Str(" := ");
+        }
+        code.Str(receiver).Str(use_label_bundle ? ".AddToolByLabelBundle(" : ".AddToolBundle(");
+        GenFfiIdArg(code);
+        code.Comma();
+        code.QuotedString(wxue::string(label)).Comma();
+        emit_bundle_arg(false);
+        if (use_label_bundle)
+        {
+            code.Comma().QuotedString(wxue::string(short_help)).Comma();
+            code.Str(GetFfiWxConstant(code, kind));
+        }
+        else
+        {
+            code.Comma();
+            emit_bundle_arg(true);
+            code.Comma().Str(GetFfiWxConstant(code, kind)).Comma();
+            code.QuotedString(wxue::string(short_help)).Comma();
+            code.QuotedString(wxue::string(long_help)).Comma().Str("nil");
+        }
+        code.Str(")").Str(code.get_traits().stmt_end);
+    }
+
+    // A disabled tool is disabled after it is added; the member takes the tool's id, so the node's
+    // own id property is used (the same id the Add* call was given).
+    if (node->as_bool(prop_disabled))
+    {
+        code.Eol();
+        switch (language)
+        {
+            case GenLang::fortran:
+                code.Str("call ")
+                    .Str(toolbar_parent ? "wx_tool_bar_enable_tool(" :
+                                          "wx_aui_tool_bar_enable_tool(")
+                    .Str(receiver)
+                    .Comma()
+                    .Str(GetFortranIdExpression(node))
+                    .Str(", .false.)");
+                break;
+
+            case GenLang::julia:
+                // enable_tool!(tb, id, false)
+                code.Str("enable_tool!(")
+                    .Str(receiver)
+                    .Comma()
+                    .Str(GetJuliaIdExpression(node))
+                    .Str(", false)");
+                break;
+
+            case GenLang::luajit:
+                // tb:EnableTool(wx.ID_ANY, false)
+                code.Str(receiver)
+                    .Str(":EnableTool(")
+                    .Str(GetLuaJITIdExpression(node))
+                    .Str(", false)");
+                break;
+
+            case GenLang::rust:
+                // tb.enable_tool(constants::ID_ANY(), false);
+                code.Str(receiver)
+                    .Str(".enable_tool(")
+                    .Str(GetRustIdExpression(node))
+                    .Str(", false)")
+                    .Str(code.get_traits().stmt_end);
+                break;
+
+            case GenLang::typescript:
+                // tb.EnableTool(ID_ANY, false);
+                code.Str(receiver).Str(".EnableTool(");
+                GenFfiIdArg(code);
+                code.Str(", false)").Str(code.get_traits().stmt_end);
+                break;
+
+            default:  // GenLang::go
+                // tb.EnableTool(wx.ID_ANY, false)
+                code.Str(receiver).Str(".EnableTool(");
+                GenFfiIdArg(code);
+                code.Str(", false)").Str(code.get_traits().stmt_end);
+                break;
+        }
+    }
+
+    // The tool's initial button state, for a tool that is not left at "normal". The returned
+    // wxAuiToolBarItem is what SetState takes:
+    //   Go         tool.SetState(wx.AUI_BUTTON_STATE_CHECKED)
+    //   TypeScript tool.SetState(AUI_BUTTON_STATE_CHECKED);
+    //   Julia      set_state!(tool, KwxFFI.AUI_BUTTON_STATE_CHECKED())
+    //   LuaJIT     tool:SetState(wx.AUI_BUTTON_STATE_CHECKED)
+    //   Rust       tool.set_state(constants::AUI_BUTTON_STATE_CHECKED());
+    //   Fortran    call wx_aui_tool_bar_item_set_state(tool, wxAUI_BUTTON_STATE_CHECKED())
+    if (has_initial_state)
+    {
+        code.Eol();
+        const std::string state(GetFfiWxConstant(code, node->as_string(prop_initial_state)));
+        switch (language)
+        {
+            case GenLang::fortran:
+                // The item is the scratch local the Add* call assigned to, not a node local.
+                code.Str("call wx_aui_tool_bar_item_set_state(")
+                    .Str(GetFfiFortranItemLocal(toolbar_parent ? "wxToolBar" : "wxAuiToolBar"))
+                    .Comma()
+                    .Str(state)
+                    .Str(")");
+                break;
+
+            case GenLang::julia:
+                code.Str("set_state!(").NodeName().Comma().Str(state).Str(")");
+                break;
+
+            case GenLang::luajit:
+                code.NodeName().Str(":SetState(").Str(state).Str(")");
+                break;
+
+            case GenLang::rust:
+                code.NodeName()
+                    .Str(".set_state(")
+                    .Str(state)
+                    .Str(")")
+                    .Str(code.get_traits().stmt_end);
+                break;
+
+            default:  // GenLang::go, GenLang::typescript
+                code.NodeName()
+                    .Str(".SetState(")
+                    .Str(state)
+                    .Str(")")
+                    .Str(code.get_traits().stmt_end);
+                break;
+        }
+    }
+}
+
 void GenFfiPropertyGridAppend(Code& code, std::string_view property_class)
 {
     const GenLang language = code.get_language();
@@ -2553,6 +3423,13 @@ void GenFfiCall(Code& code, const FfiCallArgs& call, const std::function<void(Co
                 else if (call.fortran_result == FfiFortranResult::integer)
                 {
                     code.Str("ignored_int = ").Str(function_name).Str("(");
+                }
+                else if (call.fortran_result == FfiFortranResult::item)
+                {
+                    code.Str(GetFfiFortranItemLocal(call.wx_class))
+                        .Str(" = ")
+                        .Str(function_name)
+                        .Str("(");
                 }
                 else
                 {
@@ -4511,6 +5388,18 @@ wxue::string GenerateIconCode(const wxue::string& description)
 void GenToolCode(Code& code)
 {
     const Node* node = code.node();
+
+    // The six kwxFFI lanes add a tool through the toolbar's own AddTool*/AddLabel/AddSpacer member,
+    // all of which return a tool-item wrapper and take the binding's id/kind/bitmap spelling. The
+    // C++/Python/Ruby path below (ParentName().Function("AddTool(")) names no callable member in
+    // any of those bindings.
+    if (code.is_ffi() && node->get_Parent() && node->get_Parent()->is_ToolBar() &&
+        (node->is_Gen(gen_auitool) || node->is_Gen(gen_tool)))
+    {
+        GenFfiAuiToolCode(code);
+        return;
+    }
+
     code.Eol(eol_if_needed);
     bool need_variable_result =
         (node->HasValue(prop_var_name) &&

@@ -256,10 +256,115 @@ enum class FfiCtorKind : std::uint8_t
 void GenFfiWindowCtor(Code& code, std::string_view wx_class, FfiCtorKind kind,
                       std::string_view default_style = "0");
 
+// One call on a toolbar child node's parent toolbar.
+struct FfiToolBarCall
+{
+    std::string_view wx_class;  // wxAuiToolBar -- the wrapper class that declares the member
+    std::string_view method;    // AddSeparator -- the PascalCase member (Rust derives snake_case)
+    std::string_view julia_method;  // add_separator -- the kwxJulia free-function spelling
+};
+
+// Emits one call on a toolbar child node's parent toolbar, in the receiver form each binding
+// declares. `wx_class` is the wrapper class that declares the member (wxAuiToolBar or wxToolBar);
+// every Add* member returns the tool-item wrapper, so the Fortran variant assigns to the scratch
+// local named for the container class. `emit_args` emits the arguments AFTER the receiver; pass
+// an empty function for a no-argument member (AddSeparator, AddStretchableSpace).
+//   Go/TypeScript  receiver.Method(args)   LuaJIT receiver:Method(args)
+//   Julia          julia_method(receiver, args)   Rust receiver.method(args);
+//   Fortran        <item local> = wx_<class>_<method>(receiver, args)
+void GenFfiToolBarItemCall(Code& code, const FfiToolBarCall& call,
+                           const std::function<void(Code&)>& emit_args = {});
+
+// Emits the single statement that appends a control to a wxAuiToolBar or wxToolBar, in the call
+// form the binding declares. Every binding returns the tool-item wrapper (a derived type Fortran
+// cannot discard), so the Fortran variant assigns to its item scratch local:
+//   Go         auiToolBar.AddControl(slider.Ptr(), "")
+//   TypeScript auiToolBar.AddControl(slider.ptr, "");
+//   Julia      add_control(auiToolBar, slider, "")
+//   LuaJIT     auiToolBar:AddControl(slider, "")
+//   Rust       aui_tool_bar.add_control(&slider, "");
+//   Fortran    aui_item = wx_aui_tool_bar_add_control(auiToolBar, slider, "")   -- or
+//              toolbar_item = wx_tool_bar_add_control(toolbar, slider, "")
+// Sources: auitoolbar_gen.go:105, wxAuiToolBar_gen.ts:117, wxauitoolbar_gen.jl:123,
+// wxauitoolbar_gen.lua:95, src/aui_tool_bar.rs:157, wx_aui_tool_bar.f90:280.
+void GenFfiToolBarAddControl(Code& code);
+
+// Emits a wxAuiToolBar fixed-item Add* member call (AddLabel, AddSpacer, AddStretchSpacer) on the
+// node's owning toolbar, in the call form each binding declares. `emit_args` emits the arguments
+// AFTER the receiver. Every member returns a wxAuiToolBarItem, so Fortran assigns its result to
+// the aui_item scratch local:
+//   Go         auiToolBar.AddStretchSpacer(1)
+//   TypeScript auiToolBar.AddStretchSpacer(1);
+//   Julia      add_stretch_spacer(auiToolBar, 1)
+//   LuaJIT     auiToolBar:AddStretchSpacer(1)
+//   Rust       aui_tool_bar.add_stretch_spacer(1);
+//   Fortran    aui_item = wx_aui_tool_bar_add_stretch_spacer(auiToolBar, 1)
+void GenFfiAuiToolFixedItem(Code& code, const FfiToolBarCall& call,
+                            const std::function<void(Code&)>& emit_args);
+
+// The complete statement for an `auitool` node: the AddToolByLabelBundle call on its owning
+// wxAuiToolBar, in the exact form each binding declares (Go auitoolbar_gen.go:367, TypeScript
+// wxAuiToolBar_gen.ts:419, Julia wxauitoolbar_gen.jl:485, LuaJIT wxauitoolbar_gen.lua:352, Rust
+// src/aui_tool_bar.rs:469, Fortran wx_aui_tool_bar.f90:718):
+//   Go         auiToolBar.AddToolByLabelBundle(wx.ID_ANY, "", bundle.Ptr(), "", wx.ITEM_NORMAL)
+//   TypeScript auiToolBar.AddToolByLabelBundle(ID_ANY, "", bundle.ptr, "", ITEM_NORMAL);
+//   Julia      add_tool_by_label_bundle(auiToolBar, KwxFFI.ID_ANY(), "", bundle, "",
+//                  KwxFFI.ITEM_NORMAL())
+//   LuaJIT     auiToolBar:AddToolByLabelBundle(wx.ID_ANY, "", bundle, "", wx.ITEM_NORMAL)
+//   Rust       aui_tool_bar.add_tool_by_label_bundle(constants::ID_ANY(), "", &bundle, "",
+//                  constants::ITEM_NORMAL());
+//   Fortran    aui_bundle = <bundle>
+//              aui_item = wx_aui_tool_bar_add_tool_by_label_bundle(aui_tool_bar, wxID_ANY(), "",
+//                  aui_bundle, "", wxITEM_NORMAL())
+//              call wx_bitmap_bundle_delete(aui_bundle)
+// A non-empty statusbar property is applied with SetToolLongHelp() afterwards, because the
+// label-bundle member has no long-help argument.
+void GenFfiAuiToolCode(Code& code);
+
 // Emits ", left, top, width, height" -- the four integers every window factory takes between the
 // id (or the label) and the style. An unset position is -1, -1; a non-form control with no
 // explicit size falls back to its minimum_size so it is not constructed at zero size.
 void GenFfiWindowPosSize(Code& code);
+
+// Emits the complete construction statement for a kwxFFI window factory whose style dummy is wider
+// than the control constants: integer(c_long) in Fortran, c_long in Rust and bigint in TypeScript
+// (wxAuiToolBar, wxAuiNotebook). The other three lanes take the plain numeric mask. This is the
+// shape the compiled ports use:
+//   Go         aui_tool_bar := wx.NewAuiToolBar(parent.Ptr(), wx.ID_ANY, -1, -1, -1, -1,
+//                  wx.AUI_TB_DEFAULT_STYLE|wx.AUI_TB_PLAIN_BACKGROUND)
+//   Fortran    aui_tool_bar = wx_aui_tool_bar_create(parent, wxID_ANY(), -1, -1, -1, -1,
+//                  int(ior(wxAUI_TB_DEFAULT_STYLE(), wxAUI_TB_PLAIN_BACKGROUND()), kind=c_long))
+//   Julia      aui_tool_bar = wxAuiToolBar(parent, KwxFFI.ID_ANY(), -1, -1, -1, -1,
+//                  KwxFFI.AUI_TB_DEFAULT_STYLE() | KwxFFI.AUI_TB_PLAIN_BACKGROUND())
+//   LuaJIT     local aui_tool_bar = wx_classes.wxAuiToolBar.Create(parent, wx.ID_ANY, -1, -1, -1,
+//                  -1, wx.AUI_TB_DEFAULT_STYLE + wx.AUI_TB_PLAIN_BACKGROUND)
+//   Rust       let aui_tool_bar = AuiToolBar::new_full(&parent, constants::ID_ANY(),
+//                  Point { x: -1, y: -1 }, Size { width: -1, height: -1 },
+//                  (constants::AUI_TB_DEFAULT_STYLE()) as std::os::raw::c_long);
+//   TypeScript const aui_tool_bar = createWxAuiToolBar(parent.ptr, ID_ANY, -1, -1, -1, -1,
+//                  BigInt(AUI_TB_DEFAULT_STYLE))!;
+// `default_style` is handed to GetFfiFactoryStyle(); pass "0" when prop_style carries the whole
+// mask, because GetFfiFactoryStyle appends the default and then prop_style without de-duplicating.
+void GenFfiWindowCtorLongStyle(Code& code, std::string_view wx_class,
+                               std::string_view default_style = "0");
+
+// Fortran: the scratch local that holds the tool-item wrapper a wxToolBar / wxAuiToolBar child call
+// returns. Fortran cannot discard a function result, and the wrapper type differs per class
+// (wxauitoolbaritem_t vs wxtoolbartoolbase_t), so gen_fortran.cpp declares one per class and the
+// emitters address them by these names.
+inline constexpr std::string_view FFI_FORTRAN_AUI_ITEM_LOCAL = "aui_item";
+inline constexpr std::string_view FFI_FORTRAN_TOOLBAR_ITEM_LOCAL = "toolbar_item";
+
+// Emits the node's own id in the binding's spelling (`wx.ID_ANY` Go/LuaJIT, `ID_ANY` TypeScript,
+// `KwxFFI.ID_ANY()` Julia, `wxID_ANY()` Fortran, `constants::ID_ANY()` Rust). An id carrying a
+// numeric assignment (id="NAME=number") emits the literal number. The four per-language id
+// emitters are file-local to gen_common.cpp, so the per-class emitters call this wrapper.
+void GenFfiIdArg(Code& code);
+
+// The kwxFFI wrapper class of a toolbar node: "wxToolBar" for a wxToolBar (or the ToolBar form),
+// "wxAuiToolBar" for a wxAuiToolBar (or the AuiToolBar form). A toolbar child's Add* member is
+// declared on the container class, and its returned item wrapper is typed by it.
+[[nodiscard]] std::string_view GetFfiToolBarClassName(const Node* toolbar);
 
 // A wx flag value ("wxEXPAND", "wxOK|wxCANCEL") in the language's declared spelling: Go and
 // TypeScript join bare constants with ` | `, LuaJIT sums `wx.` constants with ` + `, Rust joins
@@ -390,7 +495,14 @@ enum class FfiFortranResult : std::uint8_t
     none,     // the wrapper is a subroutine: `call wx_..._append(obj, ...)`
     integer,  // returns integer: assigned to the `ignored_int` scratch local when discarded
     logical,  // returns logical: assigned to the `ignored_result` scratch local when discarded
+    // Returns a derived-type wrapper (wxauitoolbaritem_t / wxtoolbartoolbase_t) that Fortran cannot
+    // discard. Assigned to the scratch local named by the wrapper class -- aui_item for
+    // wxAuiToolBar, toolbar_item for wxToolBar (see GetFfiFortranItemLocal).
+    item,
 };
+
+// The Fortran scratch local a wrapper class' item-returning member call assigns its result to.
+[[nodiscard]] std::string_view GetFfiFortranItemLocal(std::string_view wx_class);
 
 // Emits the single statement that appends a property-grid item to the closest wxPropertyGrid
 // ancestor, in the form that binding declares:
@@ -444,6 +556,22 @@ struct FfiCallArgs
 // `emit_args` must emit at least one argument: Julia and Fortran place the receiver inside the
 // parenthesis, so an empty argument list would leave a trailing comma.
 void GenFfiCall(Code& code, const FfiCallArgs& call, const std::function<void(Code&)>& emit_args);
+
+// One wrapper member call with no arguments, in the receiver form each lane declares:
+//   Go/TypeScript receiver.Method()   LuaJIT receiver:Method()   Julia julia_method(receiver)
+//   Rust receiver.method();   Fortran <fortran_result> = wx_<class>_<method>(receiver)
+struct FfiNoArgCall
+{
+    std::string_view wx_class;      // wxAuiToolBar -- the wrapper class that declares the member
+    std::string_view method;        // Realize -- the PascalCase member (Rust derives snake_case)
+    std::string_view julia_method;  // realize -- the kwxJulia free-function spelling
+    std::string_view receiver;      // the wrapper local the call is made on
+    FfiFortranResult fortran_result { FfiFortranResult::none };
+};
+
+// GenFfiCall() cannot express a no-argument call: Julia and Fortran place the receiver inside the
+// parenthesis and GenFfiCall always writes `, ` after it, which would leave a trailing comma.
+void GenFfiNoArgCall(Code& code, const FfiNoArgCall& call);
 
 // Returns true when the project targets C++ wxWidgets 3.3.0 or later. In that case generated
 // code must use std:: containers, because the wxWidgets container classes are legacy there.

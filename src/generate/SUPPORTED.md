@@ -42,10 +42,10 @@ Maintained by `.tts/supported.ps1`; do not hand-edit a cell.
 | [ViewSplitterWindow](mdi/gen_view_splitter.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [ViewStyledTextCtrl](mdi/gen_view_scintilla.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [ViewTextCtrl](mdi/gen_view_textctrl.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
-| [auitool](gen_aui_toolbar.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
+| [auitool](gen_aui_toolbar.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [auitool_label](gen_aui_toolbar.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [auitool_spacer](gen_aui_toolbar.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
-| [auitool_stretchable](gen_aui_toolbar.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
+| [auitool_stretchable](gen_aui_toolbar.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [dataViewColumn](dataview_widgets.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [dataViewListColumn](dataview_widgets.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [data_string](gen_data_list.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
@@ -62,10 +62,9 @@ Maintained by `.tts/supported.ps1`; do not hand-edit a cell.
 | [ribbonTool](gen_ribbon_tool.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [separator](menu_widgets.cpp) | `?` | `?` | `?` | `yes` | `?` | `yes` | `yes` | `yes` | `yes` | `?` |
 | [spacer](gen_spacer_sizer.cpp) | `?` | `?` | `?` | `yes` | `?` | `yes` | `yes` | `yes` | `yes` | `?` |
-| [sub_folder](gen_project.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [submenu](gen_submenu.cpp) | `?` | `?` | `?` | `yes` | `?` | `yes` | `yes` | `yes` | `yes` | `?` |
 | [tool](gen_tools.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
-| [toolSeparator](gen_tools.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
+| [toolSeparator](gen_tools.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [toolStretchable](gen_tools.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [tool_dropdown](gen_tools.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [wxActivityIndicator](gen_activity.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
@@ -73,7 +72,7 @@ Maintained by `.tts/supported.ps1`; do not hand-edit a cell.
 | [wxAuiMDIChildFrame](mdi/gen_aui_mdi_frame.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [wxAuiMDIParentFrame](mdi/gen_aui_mdi_frame.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [wxAuiNotebook](gen_aui_notebook.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
-| [wxAuiToolBar](gen_aui_toolbar.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
+| [wxAuiToolBar](gen_aui_toolbar.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [wxBannerWindow](gen_banner_window.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [wxBitmapComboBox](gen_bitmap_combo.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [wxBitmapToggleButton](gen_toggle_btn.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
@@ -113,7 +112,7 @@ Maintained by `.tts/supported.ps1`; do not hand-edit a cell.
 | [wxGridSizer](gen_grid_sizer.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [wxHtmlWindow](gen_html_window.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [wxHyperlinkCtrl](gen_hyperlink.cpp) | `?` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
-| [wxInfoBar](gen_infobar.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
+| [wxInfoBar](gen_infobar.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [wxListBox](gen_listbox.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [wxListView](gen_listview.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [wxListbook](gen_listbook.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
@@ -143,7 +142,7 @@ Maintained by `.tts/supported.ps1`; do not hand-edit a cell.
 | [wxSearchCtrl](gen_search_ctrl.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [wxSimpleHtmlListBox](gen_html_listbox.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [wxSimplebook](gen_simplebook.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
-| [wxSlider](gen_slider.cpp) | `?` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
+| [wxSlider](gen_slider.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [wxSpinButton](gen_spin_btn.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [wxSpinCtrl](gen_spin_ctrl.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [wxSpinCtrlDouble](gen_spin_ctrl.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |

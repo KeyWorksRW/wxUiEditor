@@ -196,6 +196,14 @@ void RustCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_type,
     m_source->writeLine("use wx::grid::Grid;");
     m_source->writeLine("use wx::splitter_window::SplitterWindow;");
     m_source->writeLine("use wx::tree_ctrl::TreeCtrl;");
+    // The toolbar tree (wxAuiToolBar + its children), wxInfoBar and the bundle type the tool
+    // Add* members take each live in their own module with no crate-root re-export, so the
+    // emitted `AuiToolBar::new_full`, `InfoBar::new_full` and `BitmapBundle::create_default`
+    // do not resolve without the import (lib.rs:92 aui_tool_bar, :110 bitmap_bundle, :523
+    // info_bar).
+    m_source->writeLine("use wx::aui_tool_bar::AuiToolBar;");
+    m_source->writeLine("use wx::bitmap_bundle::BitmapBundle;");
+    m_source->writeLine("use wx::info_bar::InfoBar;");
     m_source->writeLine();
 
     m_source->writeLine("pub fn " + entry_name + "(parent: *mut c_void) -> Option<" + return_type +

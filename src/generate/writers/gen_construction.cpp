@@ -280,15 +280,25 @@ void BaseCodeGenerator::GenConstruction(Node* node)
              !node->is_Type(type_tool_separator) && !node->is_Type(type_tool_dropdown))
     {
         gen_code.clear();
-        if (parent->is_Type(type_toolbar_form) || parent->is_Type(type_aui_toolbar_form))
+        if (gen_code.is_ffi())
+        {
+            // The six kwxFFI lanes add a control through the toolbar's own AddControl(control,
+            // label) member, which returns the tool-item wrapper. ParentName().Function() has no
+            // FFI spelling for this: it produced `auiToolBarAddControl(slider)` in Julia and
+            // `auiToolBar_AddControl(slider)` in Fortran -- neither is a wrapper symbol.
+            GenFfiToolBarAddControl(gen_code);
+            m_source->writeLine(gen_code);
+        }
+        else if (parent->is_Type(type_toolbar_form) || parent->is_Type(type_aui_toolbar_form))
         {
             gen_code.Str("AddControl(").as_string(prop_var_name).EndFunction();
+            m_source->writeLine(gen_code);
         }
         else
         {
             gen_code.ParentName().Function("AddControl(").NodeName().EndFunction();
+            m_source->writeLine(gen_code);
         }
-        m_source->writeLine(gen_code);
     }
     else if (node->get_GenType() == type_widget && parent->is_Gen(gen_wxChoicebook))
     {

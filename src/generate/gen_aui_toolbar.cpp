@@ -10,6 +10,7 @@
 #include <wx/toolbar.h>           // wxToolBar interface declaration
 
 #include "bitmaps.h"        // Map of bitmaps accessed by name
+#include "ffi_names.h"      // FfiLocalName (the toolbar's own local)
 #include "gen_common.h"     // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"  // Common XRC generating functions
 #include "mockup_parent.h"  // Top-level MockUp Parent window
@@ -452,6 +453,33 @@ void AuiToolBarGenerator::AfterCreation(wxObject* wxobject, wxWindow* /*wxparent
 
 bool AuiToolBarGenerator::ConstructionCode(Code& code)
 {
+    // The six kwxFFI lanes construct through the wrapper factory. The C++ generic path below
+    // emitted `wxAuiToolBar(parent, id, pos, size, style)` into every kwx file (TypeScript reported
+    // `Cannot find name 'auiToolBar'`, Go `not enough arguments in call to auiToolBar...`), and the
+    // factory's style dummy is wider than the control constants (integer(c_long) in Fortran, c_long
+    // in Rust, bigint in TypeScript), so GenFfiWindowCtorLongStyle() spells it per lane:
+    //   Go         auiToolBar := wx.NewAuiToolBar(state.frame.Ptr(), wx.ID_ANY, -1, -1, -1, -1,
+    //                  wx.AUI_TB_DEFAULT_STYLE|wx.AUI_TB_PLAIN_BACKGROUND)
+    //   Fortran    auiToolBar = wx_aui_tool_bar_create(form_window, wxID_ANY(), -1, -1, -1, -1,
+    //                  int(ior(wxAUI_TB_DEFAULT_STYLE(), wxAUI_TB_PLAIN_BACKGROUND()),
+    //                  kind=c_long))
+    //   Julia      auiToolBar = wxAuiToolBar(frame, KwxFFI.ID_ANY(), -1, -1, -1, -1,
+    //                  KwxFFI.AUI_TB_DEFAULT_STYLE() | KwxFFI.AUI_TB_PLAIN_BACKGROUND())
+    //   LuaJIT     local auiToolBar = wx_classes.wxAuiToolBar.Create(frame, wx.ID_ANY, ...)
+    //   Rust       let aui_tool_bar = AuiToolBar::new_full(&frame, constants::ID_ANY(),
+    //                  Point { .. }, Size { .. }, constants::AUI_TB_DEFAULT_STYLE() as c_long);
+    //   TypeScript const auiToolBar = createWxAuiToolBar(frame.ptr, ID_ANY, -1, -1, -1, -1,
+    //                  BigInt(AUI_TB_DEFAULT_STYLE))!;
+    // Sources: auitoolbar_gen.go:31, wx_aui_tool_bar.f90:139, wxauitoolbar_gen.jl:10,
+    // wxauitoolbar_gen.lua:29, src/aui_tool_bar.rs:71, wxAuiToolBar_gen.ts:491.
+    if (code.is_ffi())
+    {
+        // The default style is 0 (wxAUI_TB_DEFAULT_STYLE), so the mask is the node's own prop_style
+        // only -- passing the default here would duplicate it in the emitted mask.
+        GenFfiWindowCtorLongStyle(code, "wxAuiToolBar", "0");
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass();
     code.ValidParentName().Comma().as_string(prop_id);
     code.PosSizeFlags(code::allow_scaling, false, "wxAUI_TB_DEFAULT_STYLE");
@@ -461,6 +489,16 @@ bool AuiToolBarGenerator::ConstructionCode(Code& code)
 
 bool AuiToolBarGenerator::AfterChildrenCode(Code& code)
 {
+    // Realize() is a no-argument member returning a bool (logical in Fortran, which cannot discard
+    // it -- ignored_result); it takes no arguments, so GenFfiCall() cannot express it.
+    if (code.is_ffi())
+    {
+        GenFfiNoArgCall(code, { "wxAuiToolBar", "Realize", "realize",
+                                FfiLocalName(code.node(), code.get_language()),
+                                FfiFortranResult::logical });
+        return true;
+    }
+
     code.NodeName().Function("Realize(").EndFunction();
 
     return true;
@@ -469,6 +507,62 @@ bool AuiToolBarGenerator::AfterChildrenCode(Code& code)
 bool AuiToolBarGenerator::SettingsCode(Code& code)
 {
     GenFormSettings(code);
+
+    if (code.is_ffi())
+    {
+        // Each setter is a receiver-first wrapper member: wx_aui_tool_bar_set_tool_separation(obj,
+        // sep) / set_tool_separation!(obj, sep) / obj:SetToolSeparation(sep) /
+        // .SetToolSeparation(sep) / obj.set_tool_separation(sep) -- none is the C++
+        // `.SetToolSeparation(...)` operator form, which every binding lacks (code.cpp:629).
+        const auto emit_int_setter =
+            [&](GenEnum::PropName prop, std::string_view method, std::string_view julia_method)
+        {
+            code.Eol(eol_if_needed);
+            GenFfiCall(code, { "wxAuiToolBar", method, julia_method, "" },
+                       [&](Code& call)
+                       {
+                           call.as_string(prop);
+                       });
+        };
+
+        if (!code.is_PropValue(prop_separation, 5))
+        {
+            emit_int_setter(prop_separation, "SetToolSeparation", "set_tool_separation!");
+        }
+
+        if (code.HasValue(prop_margins))
+        {
+            // SetMargins(width, height) in five lanes (wx_aui_tool_bar.f90:441,
+            // wxauitoolbar_gen.jl:254, wxauitoolbar_gen.lua:194, auitoolbar_gen.go:204,
+            // wxAuiToolBar_gen.ts:239); Rust declares `set_margins(&self, size: Size)`
+            // (src/aui_tool_bar.rs:304), so it takes a Size value instead.
+            const wxSize margins = code.node()->as_wxSize(prop_margins);
+            code.Eol(eol_if_needed);
+            GenFfiCall(code, { "wxAuiToolBar", "SetMargins", "set_margins!", "" },
+                       [&](Code& call)
+                       {
+                           if (code.is_rust())
+                           {
+                               call.Str("wx::support::Size { width: ")
+                                   .itoa(margins.GetWidth())
+                                   .Str(", height: ")
+                                   .itoa(margins.GetHeight())
+                                   .Str(" }");
+                           }
+                           else
+                           {
+                               call.itoa(margins.GetWidth()).Comma().itoa(margins.GetHeight());
+                           }
+                       });
+        }
+
+        if (!code.is_PropValue(prop_packing, 1))
+        {
+            emit_int_setter(prop_packing, "SetToolPacking", "set_tool_packing!");
+        }
+
+        return true;
+    }
 
     if (!code.is_PropValue(prop_separation, 5))
     {
@@ -574,7 +668,10 @@ bool AuiToolBarGenerator::GetImports(Node* /* node */, std::set<std::string>& se
 bool AuiToolGenerator::ConstructionCode(Code& code)
 {
     GenToolCode(code);
-    if (code.node()->as_string(prop_initial_state) != "wxAUI_BUTTON_STATE_NORMAL")
+    // GenFfiAuiToolCode() already emits the SetState for a non-normal initial state (the FFI lanes
+    // capture the returned wxAuiToolBarItem in a scratch local there); the `.NodeName().SetState`
+    // operator form below names no wrapper member.
+    if (!code.is_ffi() && code.node()->as_string(prop_initial_state) != "wxAUI_BUTTON_STATE_NORMAL")
     {
         code.Eol().NodeName().Function("SetState(").as_string(prop_initial_state).EndFunction();
     }
@@ -621,6 +718,24 @@ bool AuiToolGenerator::GetIncludes(Node* node, std::set<std::string>& set_src,
 
 bool AuiToolLabelGenerator::ConstructionCode(Code& code)
 {
+    // The six kwxFFI lanes call the owning toolbar's AddLabel(tool_id, label, width), which returns
+    // a wxAuiToolBarItem (auitoolbar_gen.go:99, wxAuiToolBar_gen.ts:105, wxauitoolbar_gen.jl:112,
+    // wxauitoolbar_gen.lua:88, src/aui_tool_bar.rs:147, wx_aui_tool_bar.f90:268). The generic
+    // ParentName().Function("AddLabel(") path below names no callable member there.
+    if (code.is_ffi())
+    {
+        Node* node = code.node();
+        code.Eol(eol_if_needed);
+        GenFfiAuiToolFixedItem(
+            code, { "wxAuiToolBar", "AddLabel", "add_label" },
+            [&](Code& args)
+            {
+                GenFfiIdArg(args);
+                args.Comma().QuotedString(prop_label).Comma().itoa(node->as_int(prop_width));
+            });
+        return true;
+    }
+
     if (code.node()->is_Parent(gen_wxAuiToolBar))
     {
         code.ParentName().Function("AddLabel(");
@@ -653,6 +768,20 @@ int AuiToolLabelGenerator::GenXrcObject(Node* node, pugi::xml_node& object, size
 
 bool AuiToolSpacerGenerator::ConstructionCode(Code& code)
 {
+    // wxAuiToolBar::AddSpacer(pixels) returns a wxAuiToolBarItem and takes the pixel width (not a
+    // FromDIP() expression -- no binding wraps wxSize in one).
+    if (code.is_ffi())
+    {
+        Node* node = code.node();
+        code.Eol(eol_if_needed);
+        GenFfiAuiToolFixedItem(code, { "wxAuiToolBar", "AddSpacer", "add_spacer" },
+                               [&](Code& args)
+                               {
+                                   args.itoa(node->as_int(prop_width));
+                               });
+        return true;
+    }
+
     if (code.node()->is_Parent(gen_wxAuiToolBar))
     {
         code.ParentName().Function("AddSpacer(");
@@ -680,6 +809,19 @@ int AuiToolSpacerGenerator::GenXrcObject(Node* node, pugi::xml_node& object, siz
 
 bool AuiToolStretchSpacerGenerator::ConstructionCode(Code& code)
 {
+    // wxAuiToolBar::AddStretchSpacer(proportion) returns a wxAuiToolBarItem.
+    if (code.is_ffi())
+    {
+        Node* node = code.node();
+        code.Eol(eol_if_needed);
+        GenFfiAuiToolFixedItem(code, { "wxAuiToolBar", "AddStretchSpacer", "add_stretch_spacer" },
+                               [&](Code& args)
+                               {
+                                   args.itoa(node->as_int(prop_proportion));
+                               });
+        return true;
+    }
+
     if (code.node()->is_Parent(gen_wxAuiToolBar))
     {
         code.ParentName().Function("AddStretchSpacer(");

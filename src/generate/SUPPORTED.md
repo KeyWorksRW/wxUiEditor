@@ -13,7 +13,7 @@ Maintained by `.tts/supported.ps1`; do not hand-edit a cell.
 | [AuiToolBar](gen_aui_toolbar.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [BookPage](gen_book_page.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [Check3State](gen_checkbox.cpp) | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
-| [CloseButton](gen_close_btn.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
+| [CloseButton](gen_close_btn.cpp) | `yes` | `?` | `?` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` | `yes` |
 | [CustomControl](gen_custom_ctrl.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [Data](gen_data_list.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [DocViewApp](mdi/gen_doc_view_app.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
@@ -29,7 +29,6 @@ Maintained by `.tts/supported.ps1`; do not hand-edit a cell.
 | [PageCtrl](gen_page_ctrl.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [PanelForm](gen_panel_form.cpp) | `?` | `?` | `?` | `yes` | `?` | `yes` | `yes` | `yes` | `yes` | `?` |
 | [PopupMenu](menu_widgets.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
-| [Project](gen_project.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [RibbonBar](gen_ribbon_bar.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [StaticCheckboxBoxSizer](gen_statchkbox_sizer.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |
 | [StaticRadioBtnBoxSizer](gen_statradiobox_sizer.cpp) | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` | `?` |

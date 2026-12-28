@@ -79,7 +79,7 @@ using FortranImports = std::map<std::string, std::set<std::string>>;
 // The list is filled by scanning the generated body instead of by per-emitter conditions: a
 // condition that drifts from the emitter it mirrors reinstates exactly that error, which is how
 // wxFileSelectorDefaultWildcardStr came to be called but not imported (quick_mainframe.f90:102).
-static constexpr std::array<std::string_view, 8> s_fortran_free_functions {
+static constexpr std::array<std::string_view, 9> s_fortran_free_functions {
     "kwx_system_settings_get_colour",    // EmitFfiColourSetting() (code_gen.cpp)
     "wxFileSelectorDefaultWildcardStr",  // FilePickerGenerator::ConstructionCode()
                                          // (gen_file_picker.cpp) and gen_file_ctrl.cpp
@@ -103,6 +103,10 @@ static constexpr std::array<std::string_view, 8> s_fortran_free_functions {
     // .wxui names is a wx_free_functions member, so it needs its own entry.
     "wxART_FILE_OPEN",
     "wxART_CLOSE",
+    // CloseButtonGenerator::ConstructionCode() passes these two art ids to
+    // wx_art_provider_get_bitmap_bundle(). wxART_CLOSE is listed above; wxART_BUTTON is its
+    // client id.
+    "wxART_BUTTON",
 };
 
 // Walks the form's node tree and collects the `use` modules, the local declarations and the scratch
@@ -284,6 +288,21 @@ static void CollectFortranTree(Node* node, LanguageStrategy* strategy, FortranIm
             // An SVG/XPM/embedded bundle decodes through the raw C interface
             // (wxBitmapBundle_CreateFromSVGBase64 / wxBitmap_CreateFromBase64), which the module
             // already imports unconditionally as `use kwxffi` (kwxffi_gen.f90:4).
+        }
+
+        // CloseButton builds its art-provider bundle with wx_art_provider_get_bitmap_bundle()
+        // (wx_art_provider.f90:63) and passes it to wx_bitmap_button_create_with_bundle(), whose
+        // bitmap dummy is `class(wxbitmapbundle_t)` (wx_bitmap_button.f90:53) -- a function result
+        // cannot satisfy that dummy, so the handle is materialized in `<local>_bundle` and released
+        // with wx_bitmap_bundle_delete() (wx_bitmap_bundle.f90:55) once the constructor copied it.
+        // class_name is wxBitmapButton via GetFfiDeclClass(), so neither wx_art_provider nor
+        // wx_bitmap_bundle is discovered from the node's class and both are imported here.
+        if (node->is_Gen(gen_CloseButton))
+        {
+            modules.try_emplace("wx_art_provider");
+            modules.try_emplace("wx_bitmap_bundle");
+            declarations.insert(
+                "type(wxbitmapbundle_t) :: " + FfiLocalName(node, GenLang::fortran) + "_bundle");
         }
 
         // wxBitmapToggleButton takes a real wxBitmap in its constructor (its dummy is

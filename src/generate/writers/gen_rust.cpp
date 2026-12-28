@@ -181,6 +181,9 @@ void RustCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_type,
     // bitmap_toggle_button, :193 context_help_button, :808 simplebook, :947 treebook), so a bare
     // `Simplebook::new_full` / `Treebook::new_full` / `ContextHelpButton::new_full` /
     // `BitmapToggleButton::new_full` does not resolve without the import.
+    // BitmapButton::create_with_bundle is emitted for the CloseButton node; the wrapper type
+    // lives in its own module with no crate-root re-export (lib.rs:116 bitmap_button).
+    m_source->writeLine("use wx::bitmap_button::BitmapButton;");
     m_source->writeLine("use wx::bitmap_toggle_button::BitmapToggleButton;");
     m_source->writeLine("use wx::context_help_button::ContextHelpButton;");
     m_source->writeLine("use wx::simplebook::Simplebook;");

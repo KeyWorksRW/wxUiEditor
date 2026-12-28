@@ -302,6 +302,13 @@ std::string GetFfiDeclClass(Node* node)
     {
         return "wxCheckBox";
     }
+    // A close button is a wxBitmapButton (gen_close_btn.cpp); the meta name `CloseButton` is not a
+    // wrapper class, so the Fortran walk would declare `type(closebutton_t)` and `use
+    // close_button`, neither of which exists in kwxFortran.
+    if (node->is_Gen(gen_CloseButton))
+    {
+        return "wxBitmapButton";
+    }
     return std::string(node->get_DeclName());
 }
 

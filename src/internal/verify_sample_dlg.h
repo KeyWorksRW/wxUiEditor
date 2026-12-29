@@ -64,8 +64,9 @@ private:
 
     std::vector<wxString> m_languages;
 
-    // Selection of the language whose commands are currently in the text controls. OnLanguageChanged
-    // uses it to save the previous language's values after the choice has already changed.
+    // Selection of the language whose commands are currently in the text controls.
+    // OnLanguageChanged uses it to save the previous language's values after the choice has already
+    // changed.
     int m_last_lang_selection { 0 };
 
     // Every launcher is a console process (the python, ruby and julia interpreters, and the

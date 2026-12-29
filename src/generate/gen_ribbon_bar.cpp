@@ -291,8 +291,7 @@ bool RibbonBarFormGenerator::GetImports(Node* /* node */, std::set<std::string>&
     return false;
 }
 
-bool RibbonBarFormGenerator::GetPythonImports(Node* /* node */,
-                                              std::set<std::string>& set_imports)
+bool RibbonBarFormGenerator::GetPythonImports(Node* /* node */, std::set<std::string>& set_imports)
 {
     // The form node's decl name is "RibbonBar" (no wx prefix), so the base implementation's
     // g_map_python_prefix lookup skips it -- but the Python class derives from

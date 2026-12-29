@@ -189,6 +189,10 @@ static bool EmitsFfiLocal(const Node* node, GenLang language)
     {
         return false;
     }
+    // An infobar_btn (IsFfiInfoBarChild) declares no local either, but it is deliberately NOT
+    // excluded here: it carries no var_name and no class_name, so dropping it would renumber the
+    // locals of every other unnamed node in all six lanes. The name it reserves falls through to
+    // the default below and is never emitted -- its only statement names the parent wxInfoBar.
     return !node->is_Form() && !node->is_Gen(gen_wxMenuItem) && !node->is_Gen(gen_separator) &&
            !node->is_Gen(gen_spacer);
 }
@@ -328,7 +332,23 @@ bool IsFfiToolBarChild(const Node* node)
     return node->is_Gen(gen_auitool) || node->is_Gen(gen_auitool_label) ||
            node->is_Gen(gen_auitool_spacer) || node->is_Gen(gen_auitool_stretchable) ||
            node->is_Gen(gen_tool) || node->is_Gen(gen_tool_dropdown) ||
-           node->is_Gen(gen_toolSeparator) || node->is_Gen(gen_toolStretchable);
+           node->is_Gen(gen_toolSeparator) || node->is_Gen(gen_toolStretchable) ||
+           // A ribbon tool is the same kind of pseudo child: it emits one AddTool() call on its
+           // parent wxRibbonToolBar and declares no wrapper object, so neither `use ribbon_tool`
+           // nor `type(ribbontool_t)` can resolve (kwxFortran has neither the module nor the
+           // derived type).
+           node->is_Gen(gen_ribbonTool);
+}
+
+bool IsFfiInfoBarChild(const Node* node)
+{
+    return node != nullptr && node->is_Gen(gen_infobar_btn);
+}
+
+bool IsFfiRibbonChild(const Node* node)
+{
+    return node != nullptr &&
+           (node->is_Gen(gen_ribbonButton) || node->is_Gen(gen_ribbonGalleryItem));
 }
 
 std::string GetGoFormReceiver(Node* form)

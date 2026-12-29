@@ -264,7 +264,11 @@ Code& Code::Add(wxue::string_view text)
     // wxRuby3 -- it is only defined under its upper-snake-case name -- so every one of them needs
     // an entry here. wxRuby3 defines DIR_DIALOG_DEFAULT_FOLDER_STR on Wx (dir_dialog.rb:29), and
     // Wx::DirDialogDefaultFolderStr raises NameError through Wx.const_missing.
-    static constexpr frozen::map<std::string_view, std::string_view, 7> ruby_constant_map =
+    // wxRuby3 declares the ribbon constants only as scoped enum values nested in Wx::RBN
+    // (RibbonButtonKind, RibbonBarOption, RibbonPanelOption); the flat `Wx::RIBBON_BUTTON_NORMAL`
+    // spelling is not a real constant and resolves only through WxGlobalConstants.const_missing
+    // when WX_GLOBAL_CONSTANTS is set. Emit the documented enum spellings instead.
+    static constexpr frozen::map<std::string_view, std::string_view, 27> ruby_constant_map =
         frozen::make_map<std::string_view, std::string_view>(
             { { "wxEmptyString", "''" },
               { "wxDefaultCoord", "Wx::DEFAULT_COORD" },
@@ -272,7 +276,41 @@ Code& Code::Add(wxue::string_view text)
               { "wxDefaultPosition", "Wx::DEFAULT_POSITION" },
               { "wxNullBitmap", "Wx::NULL_BITMAP" },
               { "wxNullAnimation", "Wx::NULL_ANIMATION" },
-              { "wxDirDialogDefaultFolderStr", "Wx::DIR_DIALOG_DEFAULT_FOLDER_STR" } });
+              { "wxDirDialogDefaultFolderStr", "Wx::DIR_DIALOG_DEFAULT_FOLDER_STR" },
+              { "wxRIBBON_BUTTON_NORMAL", "Wx::RBN::RibbonButtonKind::RIBBON_BUTTON_NORMAL" },
+              { "wxRIBBON_BUTTON_DROPDOWN", "Wx::RBN::RibbonButtonKind::RIBBON_BUTTON_DROPDOWN" },
+              { "wxRIBBON_BUTTON_HYBRID", "Wx::RBN::RibbonButtonKind::RIBBON_BUTTON_HYBRID" },
+              { "wxRIBBON_BUTTON_TOGGLE", "Wx::RBN::RibbonButtonKind::RIBBON_BUTTON_TOGGLE" },
+              { "wxRIBBON_BAR_DEFAULT_STYLE",
+                "Wx::RBN::RibbonBarOption::RIBBON_BAR_DEFAULT_STYLE" },
+              { "wxRIBBON_BAR_FOLDBAR_STYLE",
+                "Wx::RBN::RibbonBarOption::RIBBON_BAR_FOLDBAR_STYLE" },
+              { "wxRIBBON_BAR_SHOW_PAGE_LABELS",
+                "Wx::RBN::RibbonBarOption::RIBBON_BAR_SHOW_PAGE_LABELS" },
+              { "wxRIBBON_BAR_SHOW_PAGE_ICONS",
+                "Wx::RBN::RibbonBarOption::RIBBON_BAR_SHOW_PAGE_ICONS" },
+              { "wxRIBBON_BAR_FLOW_HORIZONTAL",
+                "Wx::RBN::RibbonBarOption::RIBBON_BAR_FLOW_HORIZONTAL" },
+              { "wxRIBBON_BAR_FLOW_VERTICAL",
+                "Wx::RBN::RibbonBarOption::RIBBON_BAR_FLOW_VERTICAL" },
+              { "wxRIBBON_BAR_SHOW_PANEL_EXT_BUTTONS",
+                "Wx::RBN::RibbonBarOption::RIBBON_BAR_SHOW_PANEL_EXT_BUTTONS" },
+              { "wxRIBBON_BAR_SHOW_PANEL_MINIMISE_BUTTONS",
+                "Wx::RBN::RibbonBarOption::RIBBON_BAR_SHOW_PANEL_MINIMISE_BUTTONS" },
+              { "wxRIBBON_BAR_SHOW_TOGGLE_BUTTON",
+                "Wx::RBN::RibbonBarOption::RIBBON_BAR_SHOW_TOGGLE_BUTTON" },
+              { "wxRIBBON_BAR_SHOW_HELP_BUTTON",
+                "Wx::RBN::RibbonBarOption::RIBBON_BAR_SHOW_HELP_BUTTON" },
+              { "wxRIBBON_PANEL_DEFAULT_STYLE",
+                "Wx::RBN::RibbonPanelOption::RIBBON_PANEL_DEFAULT_STYLE" },
+              { "wxRIBBON_PANEL_NO_AUTO_MINIMISE",
+                "Wx::RBN::RibbonPanelOption::RIBBON_PANEL_NO_AUTO_MINIMISE" },
+              { "wxRIBBON_PANEL_EXT_BUTTON",
+                "Wx::RBN::RibbonPanelOption::RIBBON_PANEL_EXT_BUTTON" },
+              { "wxRIBBON_PANEL_MINIMISE_BUTTON",
+                "Wx::RBN::RibbonPanelOption::RIBBON_PANEL_MINIMISE_BUTTON" },
+              { "wxRIBBON_PANEL_STRETCH", "Wx::RBN::RibbonPanelOption::RIBBON_PANEL_STRETCH" },
+              { "wxRIBBON_PANEL_FLEXIBLE", "Wx::RBN::RibbonPanelOption::RIBBON_PANEL_FLEXIBLE" } });
 
     if (const auto* iter = ruby_constant_map.find(text); iter != ruby_constant_map.end())
     {
@@ -303,6 +341,11 @@ Code& Code::AddCombinedValues(wxue::string_view text)
         }
         if (iter.is_sameprefix("wx") && !is_cpp())
         {
+            if (is_ruby() && AddRubyConstant(iter))
+            {
+                initial_combined_value_set = true;
+                continue;
+            }
             const std::string_view module_prefix =
                 is_python() ? GetPythonConstantPrefix(iter) : std::string_view {};
             if (!module_prefix.empty())

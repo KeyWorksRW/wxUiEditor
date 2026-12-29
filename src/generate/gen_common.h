@@ -326,6 +326,47 @@ void GenFfiAuiToolCode(Code& code);
 // explicit size falls back to its minimum_size so it is not constructed at zero size.
 void GenFfiWindowPosSize(Code& code);
 
+// The complete statement for a wxRibbonBar art provider: creates the provider class and installs it
+// with wxRibbonBar::SetArtProvider(). wxRibbonDefaultArtProvider is an L0 typedef
+// (wxRibbonMSWArtProvider on MSW, wxRibbonAUIArtProvider elsewhere, wx/ribbon/art.h:1088) and no
+// binding declares it, so the "Default" theme installs the MSW class -- what the compiled ribbon
+// ports do (kwxGO samples/ribbon/handlers.go:306, kwxJulia samples/ribbon/events.jl:114,
+// kwxLuaJIT samples/ribbon/ribbon_events.lua:284, kwxFortran samples/ribbon/ribbon.f90:2171).
+// wxRibbonBar::SetArtProvider() takes ownership of the provider and deletes the previous one
+// (wxWidgets src/ribbon/bar.cpp:1121), so the Julia wrapper's owned finalizer is disarmed.
+//   Go         rbnBar.SetArtProvider(wx.NewRibbonMSWArtProviderDefault(true).Ptr())
+//   TypeScript rbnBar.SetArtProvider(createWxRibbonMSWArtProviderDefault(true)!.ptr);
+//   Julia      rbnBar_art_provider = wxRibbonMSWArtProvider(true)
+//              set_art_provider!(rbnBar, rbnBar_art_provider)
+//              rbnBar_art_provider.ptr = C_NULL
+//   LuaJIT     rbnBar:SetArtProvider(wx_classes.wxRibbonMSWArtProvider.CreateDefault(true))
+//   Rust       rbn_bar.set_art_provider(&RibbonMSWArtProvider::create_default(true));
+//   Fortran    rbnBar_art_provider = wx_ribbon_msw_art_provider_create_default(.true.)
+//              call wx_ribbon_bar_set_art_provider(rbnBar, rbnBar_art_provider)
+// Sources: ribbonmswartprovider_gen.go:21, wxRibbonMSWArtProvider_gen.ts:255,
+// wxribbonmswartprovider_gen.jl:3, wxribbonmswartprovider_gen.lua:22,
+// src/ribbon_msw_art_provider.rs:55, wx_ribbon_msw_art_provider.f90:94.
+// `provider_class` is the wrapper class that performs the operation: "wxRibbonMSWArtProvider" for
+// the node's Default/MSW themes, "wxRibbonAUIArtProvider" for Generic.
+void GenFfiRibbonArtProvider(Code& code, std::string_view provider_class);
+
+// Fortran: the module (and creator prefix) of a ribbon art-provider class --
+// "wxRibbonMSWArtProvider" -> "wx_ribbon_msw_art_provider", "wxRibbonAUIArtProvider" ->
+// "wx_ribbon_aui_art_provider". Spelled out rather than derived through MakeIdentifier(), which
+// splits each of the three consecutive capitals into its own token and would produce
+// wx_ribbon_a_u_i_art_provider. Sources: wx_ribbon_msw_art_provider.f90:2,
+// wx_ribbon_aui_art_provider.f90:2.
+[[nodiscard]] std::string GetFfiFortranRibbonArtProviderModule(std::string_view provider_class);
+
+// The art-provider class a wxRibbonBar `theme` property names. wxRibbonDefaultArtProvider is an L0
+// typedef -- wxRibbonMSWArtProvider on MSW, wxRibbonAUIArtProvider elsewhere
+// (wx/ribbon/art.h:1088) -- and no binding declares the typedef, so the "Default" theme installs
+// the MSW class, the substitution every compiled ribbon port makes (kwxGO
+// samples/ribbon/handlers.go:306, kwxJulia samples/ribbon/events.jl:114, kwxLuaJIT
+// samples/ribbon/ribbon_events.lua:284, kwxFortran samples/ribbon/ribbon.f90:2171). Returns an
+// empty string for an unknown theme, which the caller reports.
+[[nodiscard]] std::string GetFfiRibbonArtProviderClass(std::string_view theme);
+
 // Emits the complete construction statement for a kwxFFI window factory whose style dummy is wider
 // than the control constants: integer(c_long) in Fortran, c_long in Rust and bigint in TypeScript
 // (wxAuiToolBar, wxAuiNotebook). The other three lanes take the plain numeric mask. This is the
@@ -355,11 +396,36 @@ void GenFfiWindowCtorLongStyle(Code& code, std::string_view wx_class,
 inline constexpr std::string_view FFI_FORTRAN_AUI_ITEM_LOCAL = "aui_item";
 inline constexpr std::string_view FFI_FORTRAN_TOOLBAR_ITEM_LOCAL = "toolbar_item";
 
+// Fortran: the scratch local a wxRibbonToolBar AddTool() result is assigned to (the wrapper
+// returns type(wxribbontoolbartoolbase_t), which Fortran cannot discard), plus the two bitmap
+// handles its `class(wxbitmap_t)` dummies need (<local>_bmp, <local>_disabled_bmp).
+inline constexpr std::string_view FFI_FORTRAN_RIBBON_ITEM_LOCAL = "ribbon_item";
+
+// Fortran: the scratch local a wxRibbonButtonBar AddButton() result is assigned to (the wrapper
+// returns type(wxribbonbuttonbarbuttonbase_t), which Fortran cannot discard:
+// wx_ribbon_button_bar.f90:205), plus the two bitmap handles its four `class(wxbitmap_t)` dummies
+// need (<local>_bmp for the node's bitmap and <local>_null_bmp for the three faces the ribbonButton
+// node does not carry).
+inline constexpr std::string_view FFI_FORTRAN_RIBBON_BUTTON_ITEM_LOCAL = "ribbon_button_item";
+
+// Fortran: the scratch local a wxRibbonGallery Append() result is assigned to (the wrapper returns
+// type(wxribbongalleryitem_t), wx_ribbon_gallery.f90:181), plus the bitmap handle its one
+// `class(wxbitmap_t)` dummy needs (<local>_bmp).
+inline constexpr std::string_view FFI_FORTRAN_RIBBON_GALLERY_ITEM_LOCAL = "ribbon_gallery_item";
+
 // Emits the node's own id in the binding's spelling (`wx.ID_ANY` Go/LuaJIT, `ID_ANY` TypeScript,
 // `KwxFFI.ID_ANY()` Julia, `wxID_ANY()` Fortran, `constants::ID_ANY()` Rust). An id carrying a
 // numeric assignment (id="NAME=number") emits the literal number. The four per-language id
 // emitters are file-local to gen_common.cpp, so the per-class emitters call this wrapper.
 void GenFfiIdArg(Code& code);
+
+// Go/TypeScript: the native-handle argument a ribbon member takes when the bitmap factory returns
+// an owned wrapper object. GenerateBundleParameter()'s TypeScript art and base64 emitters already
+// spell the native handle (`...!.ptr`), while the Go ones return *Bitmap; a blind append produced
+// `wxArtProvider_GetBitmap(...)!.ptr.ptr` (TS2531) and `Property 'ptr' does not exist on type
+// 'bigint'` (TS2339). Go always needs `.Ptr()`; TypeScript appends `.ptr` only when the expression
+// does not already end in one.
+[[nodiscard]] std::string GetFfiBitmapHandleArg(std::string_view bitmap_expr, GenLang language);
 
 // The kwxFFI wrapper class of a toolbar node: "wxToolBar" for a wxToolBar (or the ToolBar form),
 // "wxAuiToolBar" for a wxAuiToolBar (or the AuiToolBar form). A toolbar child's Add* member is

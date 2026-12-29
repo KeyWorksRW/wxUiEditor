@@ -239,7 +239,14 @@ void BaseCodeGenerator::GenConstruction(Node* node)
         }
         EndBrace();
         gen_code.clear();
-        gen_code.NodeName().Function("Realize(").EndFunction();
+        // The six kwxFFI lanes may need their own receiver form for Realize() rather than the
+        // C++ `rbnToolBar.Realize()` shape (RibbonToolBarGenerator emits `rbnToolBar.Realize()`,
+        // `realize(tb)`, `tb:Realize()`, `rbn_tool_bar.realize()`, or
+        // `ignored_result = wx_ribbon_tool_bar_realize(tb)` per lane).
+        if (!(gen_code.is_ffi() && generator->AfterChildrenCode(gen_code)))
+        {
+            gen_code.NodeName().Function("Realize(").EndFunction();
+        }
         m_source->writeLine(gen_code);
         return;
     }
@@ -248,7 +255,14 @@ void BaseCodeGenerator::GenConstruction(Node* node)
     {
         RibbonGalleryGenerator::GenerateGalleryItems(node, m_source, m_language);
         gen_code.clear();
-        gen_code.NodeName().Function("Realize(").EndFunction();
+        // The six kwxFFI lanes may need their own receiver form for Realize() rather than the
+        // C++ `rbnGallery.Realize()` shape (RibbonGalleryGenerator emits `realize(g)`,
+        // `g:Realize()`, `rbn_gallery.realize()`, or
+        // `ignored_result = wx_ribbon_gallery_realize(g)` per lane).
+        if (!(gen_code.is_ffi() && generator->AfterChildrenCode(gen_code)))
+        {
+            gen_code.NodeName().Function("Realize(").EndFunction();
+        }
         m_source->writeLine(gen_code);
         return;
     }

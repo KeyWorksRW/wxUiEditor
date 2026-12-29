@@ -134,7 +134,11 @@ bool SubMenuGenerator::AfterChildrenCode(Code& code)
         }
         if (has_id)
         {
-            code.Str(id_value).Str(", createWxString(");
+            // kwxTypeScript exports the bare constant name (ID_EXIT, ID_ANY) -- there is no
+            // wxID_* symbol (kwx_constants_gen.ts:1654) -- so the id must go through the
+            // language constant mapping, not the raw property text. Add(prop_id) also resolves a
+            // numeric assignment (id="NAME=number") and lets gen_typescript.cpp import the name.
+            code.Add(prop_id).Str(", createWxString(");
             code.QuotedString(prop_label);
             code.Str(").ptr, ").NodeName().Str(".ptr, createWxString(\"\").ptr");
         }
@@ -392,9 +396,12 @@ bool SubMenuGenerator::AfterChildrenCode(Code& code)
                 }
                 else  // bundle_code contains a vector
                 {
+                    // GenerateBundleCode() opens the block with '{' but never closes it, so
+                    // CloseBrace() is required or the generated function is unbalanced.
                     code += bundle_code;
-                    code.Str(submenu_item_name)
-                        .Function("SetBitmap(wxBitmapBundle::FromBitmaps(bitmaps));");
+                    code.Tab().Str(submenu_item_name).Function("SetBitmap(");
+                    code += "wxBitmapBundle::FromBitmaps(bitmaps)";
+                    code.EndFunction().CloseBrace();
                 }
             }
         }

@@ -12,6 +12,7 @@
 
 #include "code.h"              // Code -- Helper class for generating code
 #include "eventhandler_dlg.h"  // EventHandlerDlg static functions
+#include "ffi_names.h"         // FfiLocalName (the owning wxInfoBar's local)
 #include "gen_common.h"        // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"     // Common XRC generating functions
 #include "lambdas.h"           // Functions for formatting and storage of lambda events
@@ -23,6 +24,38 @@
 
 bool InfoBarBtnGenerator::ConstructionCode(Code& code)
 {
+    // The six kwxFFI lanes call AddButton(btnid, label) on the owning wxInfoBar -- a receiver-first
+    // member, not the C++ `.AddButton(` operator form the generic path below writes (which left
+    // Julia as `infoBaradd_button(`, Fortran as `infoBar_add_button(` and Rust with the C++
+    // constant `wxID_ANY`):
+    //   Go         infoBar.AddButton(wx.ID_ANY, "foo")
+    //   TypeScript infoBar.AddButton(ID_ANY, "foo");
+    //   Julia      add_button!(infoBar, KwxFFI.ID_ANY(), "foo")
+    //   LuaJIT     infoBar:AddButton(wx.ID_ANY, "foo")
+    //   Rust       info_bar.add_button(constants::ID_ANY(), "foo");
+    //   Fortran    call wx_info_bar_add_button(infoBar, wxID_ANY(), "foo")
+    // Sources: infobar_gen.go:41, wxInfoBar_gen.ts:15, wxinfobar_gen.jl:21, wxinfobar_gen.lua:35,
+    // src/info_bar.rs:71, wx_info_bar.f90:56.
+    if (code.is_ffi())
+    {
+        // GenFfiCall()'s receiver defaults to the node's own local, but an infobar_btn declares no
+        // wrapper local of its own -- the button is added to the parent wxInfoBar, so that
+        // container's local is passed explicitly. The std::string outlives the synchronous call.
+        const std::string infobar_name =
+            FfiLocalName(code.node()->get_Parent(), code.get_language());
+        GenFfiCall(code,
+                   { .wx_class = "wxInfoBar",
+                     .method = "AddButton",
+                     .julia_method = "add_button!",
+                     .receiver = infobar_name },
+                   [&](Code& call)
+                   {
+                       GenFfiIdArg(call);
+                       call.Comma().QuotedString(prop_label);
+                   });
+        return true;
+    }
+
     code.ParentName()
         .Function("AddButton(")
         .as_string(prop_id)

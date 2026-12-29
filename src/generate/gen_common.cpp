@@ -15,6 +15,7 @@
 
 #include "ffi_names.h"        // NodeVarName, MakeIdentifier, GetRustFormVar
 #include "file_codewriter.h"  // FileCodeWriter -- Class to write code to disk
+#include "gen_base.h"         // BaseCodeGenerator::CollectIDs
 #include "gen_results.h"      // Code generation file writing functions
 #include "image_gen.h"        // Functions for generating embedded images
 #include "image_handler.h"    // ImageHandler class
@@ -200,12 +201,22 @@ std::string GetGoFactoryName(std::string_view wx_class)
     return class_name;
 }
 
+// Resolves a form-local named id (id="tool1") to the numeric expression the form's id table
+// assigns it. Returns an empty string for a wx constant or an explicit numeric assignment.
+[[nodiscard]] static std::string GetFfiNamedIdExpression(Node* node, GenLang language);
+
 void GenGoWindowIdArg(Code& code)
 {
     // id: Add() translates wxID_ANY to wx.ID_ANY for Go.
     code.Comma();
     if (code.HasValue(prop_id))
     {
+        const std::string named_id(GetFfiNamedIdExpression(code.node(), GenLang::go));
+        if (!named_id.empty())
+        {
+            code.Str(named_id);
+            return;
+        }
         code.Add(prop_id);
     }
     else
@@ -586,6 +597,51 @@ std::string GetFfiWxConstant(const Code& code, std::string_view wx_name)
     return code.FfiConstant(name);
 }
 
+// A node id that is neither a wx constant (wxID_ANY) nor an explicit numeric assignment
+// (id="NAME=number") names a form-local constant (id="tool1"). The C++ emitter declares that
+// name in the form's id enum (`tool1 = wxID_HIGHEST + 1`), and the Python and Ruby writers emit
+// the same table -- no kwxFFI lane writes any id table, so the bare name resolves to nothing.
+// The name is resolved here to the number the form's own table assigns it: the 1-based index
+// of the name in the sorted id set CollectIDs() builds, added to the bound ID_HIGHEST constant
+// (wx.ID_HIGHEST Go/LuaJIT, ID_HIGHEST TypeScript, KwxFFI.ID_HIGHEST() Julia, wxID_HIGHEST()
+// Fortran, constants::ID_HIGHEST() Rust). Returns an empty string for any id the form's table
+// does not name, which the callers treat as a wx constant.
+[[nodiscard]] static std::string GetFfiNamedIdExpression(Node* node, GenLang language)
+{
+    if (!node->HasValue(prop_id))
+    {
+        return {};
+    }
+    const std::string raw_id(node->as_string(prop_id));
+    if (raw_id.empty() || raw_id.starts_with("wxID_") || raw_id.find('=') != std::string::npos)
+    {
+        return {};
+    }
+
+    Node* form = node->get_Form();
+    if (form == nullptr)
+    {
+        return {};
+    }
+
+    std::set<std::string> enum_ids;
+    std::set<std::string> const_ids;
+    BaseCodeGenerator::CollectIDs(form, enum_ids, const_ids);
+    const std::set<std::string>::const_iterator entry = enum_ids.find(raw_id);
+    if (entry == enum_ids.end())
+    {
+        return {};
+    }
+
+    int offset = 0;
+    for (std::set<std::string>::const_iterator iter = enum_ids.begin(); iter != entry; ++iter)
+    {
+        ++offset;
+    }
+    const Code id_code(node, language);
+    return id_code.FfiConstant("ID_HIGHEST") + " + " + std::to_string(offset + 1);
+}
+
 std::string GetRustRectFromNode(const Node* node)
 {
     const wxSize size = node->as_wxSize(prop_size);
@@ -861,6 +917,13 @@ std::string GetJuliaIdExpression(Node* node)
     {
         return numeric_id;
     }
+    // A form-local named id (id="tool1") has no binding constant; resolve it to the number the
+    // form's own id table assigns it.
+    const std::string named_id = GetFfiNamedIdExpression(node, GenLang::julia);
+    if (!named_id.empty())
+    {
+        return named_id;
+    }
     std::string id_name(raw_id);
     if (id_name.starts_with("wx"))
     {
@@ -1038,6 +1101,13 @@ std::string GetFortranIdExpression(Node* node)
     if (!numeric_id.empty())
     {
         return numeric_id;
+    }
+    // A form-local named id (id="tool1") has no binding constant; resolve it to the number the
+    // form's own id table assigns it.
+    const std::string named_id = GetFfiNamedIdExpression(node, GenLang::fortran);
+    if (!named_id.empty())
+    {
+        return named_id;
     }
     std::string id_name(raw_id);
     if (id_name.starts_with("wx"))
@@ -1257,6 +1327,13 @@ std::string GetLuaJITIdExpression(Node* node)
     {
         return numeric_id;
     }
+    // A form-local named id (id="tool1") has no binding constant; resolve it to the number the
+    // form's own id table assigns it.
+    const std::string named_id = GetFfiNamedIdExpression(node, GenLang::luajit);
+    if (!named_id.empty())
+    {
+        return named_id;
+    }
     if (id_name.starts_with("wx") && id_name.size() > 2)
     {
         id_name.erase(0, 2);
@@ -1364,6 +1441,118 @@ void GenFfiWindowPosSize(Code& code)
     else
     {
         code.itoa(size.x).Comma().itoa(size.y);
+    }
+}
+
+std::string GetFfiFortranRibbonArtProviderModule(std::string_view provider_class)
+{
+    if (provider_class == "wxRibbonAUIArtProvider")
+    {
+        return "wx_ribbon_aui_art_provider";
+    }
+    return "wx_ribbon_msw_art_provider";
+}
+
+std::string GetFfiRibbonArtProviderClass(std::string_view theme)
+{
+    if (theme == "Generic")
+    {
+        return "wxRibbonAUIArtProvider";
+    }
+    if (theme == "MSW" || theme == "Default")
+    {
+        return "wxRibbonMSWArtProvider";
+    }
+    return {};
+}
+
+void GenFfiRibbonArtProvider(Code& code, std::string_view provider_class)
+{
+    const GenLang language = code.get_language();
+    const std::string provider_name(provider_class.substr(2));  // RibbonMSWArtProvider
+    // The MSW constructor takes set_colour_scheme; the AUI one takes no argument
+    // (src/ribbon_msw_art_provider.rs:55, src/ribbon_aui_art_provider.rs:56).
+    const bool set_colour_scheme = provider_class == "wxRibbonMSWArtProvider";
+
+    // Fortran's set_art_provider dummy is `class(wxribbonartprovider_t)`, which a function result
+    // cannot satisfy, and Julia's provider wrapper carries an owned finalizer that would delete the
+    // provider wxRibbonBar now owns (the compiled port disarms it, kwxJulia/samples/ribbon/
+    // frame.jl:33), so both lanes materialize a local.
+    const std::string art_local(FfiLocalName(code.node(), language) + "_art_provider");
+
+    code.Eol(eol_if_needed);
+    switch (language)
+    {
+        case GenLang::go:
+            code.NodeName().Str(".SetArtProvider(wx.New").Str(provider_name).Str("Default(");
+            if (set_colour_scheme)
+            {
+                code.Str("true");
+            }
+            code.Str(").Ptr())");
+            break;
+
+        case GenLang::julia:
+            code.Str(art_local).Str(" = wx").Str(provider_name).Str("(");
+            if (set_colour_scheme)
+            {
+                code.Str("true");
+            }
+            code.Str(")").Eol();
+            GenFfiCall(code, { "wxRibbonBar", "SetArtProvider", "set_art_provider!" },
+                       [&art_local](Code& call)
+                       {
+                           call.Str(art_local);
+                       });
+            code.Eol().Str(art_local).Str(".ptr = C_NULL");
+            break;
+
+        case GenLang::luajit:
+            code.NodeName()
+                .Str(":SetArtProvider(wx_classes.wx")
+                .Str(provider_name)
+                .Str(".CreateDefault(");
+            if (set_colour_scheme)
+            {
+                code.Str("true");
+            }
+            code.Str("))");
+            break;
+
+        case GenLang::fortran:
+            code.Str(art_local)
+                .Str(" = ")
+                .Str(GetFfiFortranRibbonArtProviderModule(provider_class))
+                .Str("_create_default(");
+            if (set_colour_scheme)
+            {
+                code.Str(".true.");
+            }
+            code.Str(")").Eol();
+            GenFfiCall(code, { "wxRibbonBar", "SetArtProvider", "set_art_provider!" },
+                       [&art_local](Code& call)
+                       {
+                           call.Str(art_local);
+                       });
+            break;
+
+        case GenLang::rust:
+            code.NodeName().Str(".set_art_provider(&").Str(provider_name).Str("::create_default(");
+            if (set_colour_scheme)
+            {
+                code.Str("true");
+            }
+            code.Str("))").Str(code.get_traits().stmt_end);
+            break;
+
+        default:  // GenLang::typescript
+            code.NodeName().Str(".SetArtProvider(createWx").Str(provider_name).Str("Default(");
+            if (set_colour_scheme)
+            {
+                code.Str("true");
+            }
+            code.Str(")!.ptr)").Str(code.get_traits().stmt_end);
+            break;
     }
 }
 
@@ -1635,6 +1824,13 @@ std::string GetRustIdExpression(Node* node)
         if (!numeric_id.empty())
         {
             return numeric_id;
+        }
+        // A form-local named id (id="tool1") has no binding constant; resolve it to the number
+        // the form's own id table assigns it.
+        const std::string named_id = GetFfiNamedIdExpression(node, GenLang::rust);
+        if (!named_id.empty())
+        {
+            return named_id;
         }
         std::string id_name(raw_id);
         if (id_name.starts_with("wx"))
@@ -2382,10 +2578,20 @@ std::string_view GetFfiFortranItemLocal(std::string_view wx_class)
 {
     // A wxToolBar member returns wxtoolbartoolbase_t, a wxAuiToolBar member wxauitoolbaritem_t.
     // Both are derived types that Fortran cannot discard, so each class owns its own fixed scratch
-    // local (gen_fortran.cpp declares the one the form's calls need).
+    // local (gen_fortran.cpp declares the one the form's calls need). The ribbon classes return
+    // their own item wrapper in the same way (wx_ribbon_button_bar.f90:205,
+    // wx_ribbon_gallery.f90:181).
     if (wx_class == "wxToolBar")
     {
         return FFI_FORTRAN_TOOLBAR_ITEM_LOCAL;
+    }
+    if (wx_class == "wxRibbonButtonBar")
+    {
+        return FFI_FORTRAN_RIBBON_BUTTON_ITEM_LOCAL;
+    }
+    if (wx_class == "wxRibbonGallery")
+    {
+        return FFI_FORTRAN_RIBBON_GALLERY_ITEM_LOCAL;
     }
     return FFI_FORTRAN_AUI_ITEM_LOCAL;
 }
@@ -2594,6 +2800,34 @@ void GenFfiNoArgCall(Code& code, const FfiNoArgCall& call)
     }
 }
 
+// Go/TypeScript: the native-handle argument a ribbon member takes when the bitmap factory returns
+// an owned wrapper object. TypeScript's art-provider and base64 bitmap emitters (image_gen.cpp
+// GenerateARTBundle / EmitFfiBitmapFromBase64) spell the native handle themselves
+// (`...GetBitmap(...)!.ptr`), while the Go ones return an owned *Bitmap that still needs .Ptr().
+// Appending the suffix unconditionally produced `wxArtProvider_GetBitmap(...)!.ptr.ptr` in the
+// ribbonTool lane -- TS2531 (Object is possibly 'null') on the first `.ptr` and TS2339
+// (Property 'ptr' does not exist on type 'bigint') on the second.
+std::string GetFfiBitmapHandleArg(std::string_view bitmap_expr, GenLang language)
+{
+    if (language == GenLang::typescript)
+    {
+        if (bitmap_expr.ends_with(".ptr"))
+        {
+            return std::string(bitmap_expr);
+        }
+        return std::string(bitmap_expr) + ".ptr";
+    }
+    if (language == GenLang::go)
+    {
+        if (bitmap_expr.ends_with(".Ptr()"))
+        {
+            return std::string(bitmap_expr);
+        }
+        return std::string(bitmap_expr) + ".Ptr()";
+    }
+    return std::string(bitmap_expr);
+}
+
 // The node's own id, spelled for the binding: each lane has its own constant style and its own
 // numeric-id rule (id="NAME=number" emits the literal). The helper exists because the four
 // per-language id emitters are file-local to gen_common.cpp and the toolbar emitters need all six.
@@ -2617,6 +2851,12 @@ void GenFfiIdArg(Code& code)
         default:  // GenLang::go, GenLang::typescript
             if (node->HasValue(prop_id))
             {
+                const std::string named_id(GetFfiNamedIdExpression(node, code.get_language()));
+                if (!named_id.empty())
+                {
+                    code.Str(named_id);
+                    break;
+                }
                 code.Add(prop_id);
             }
             else

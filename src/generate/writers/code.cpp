@@ -958,10 +958,13 @@ std::string Code::FfiConstant(std::string_view name) const
             return "KwxFFI." + std::string(name) + "()";
         case GenLang::fortran:
             // Every control constant is exported with the `wx` prefix (wxEXPAND, wxALL,
-            // wxCHB_DEFAULT, wxID_ANY). CP_DEFAULT_STYLE and CP_NO_TLW_RESIZE are the two
-            // exceptions -- kwxFortran declares them unprefixed (kwxffi_global.f90:2699/2704),
-            // so prefixing them yields a name the binding does not export.
-            if (name == "CP_DEFAULT_STYLE" || name == "CP_NO_TLW_RESIZE")
+            // wxCHB_DEFAULT, wxID_ANY). CP_DEFAULT_STYLE, CP_NO_TLW_RESIZE,
+            // RIBBON_BAR_DEFAULT_STYLE and RIBBON_PANEL_DEFAULT_STYLE are the exceptions --
+            // kwxFortran declares them unprefixed (kwxffi_global.f90:2699/2704 and
+            // kwxffi_global.f90:2823/2888), so prefixing them yields a name the binding does not
+            // export.
+            if (name == "CP_DEFAULT_STYLE" || name == "CP_NO_TLW_RESIZE" ||
+                name == "RIBBON_BAR_DEFAULT_STYLE" || name == "RIBBON_PANEL_DEFAULT_STYLE")
             {
                 return std::string(name) + "()";
             }

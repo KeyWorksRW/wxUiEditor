@@ -34,6 +34,8 @@ public:
     bool GetImports(Node* node, std::set<std::string>& /* set_imports */,
                     GenLang language) override;
 
+    bool GetPythonImports(Node* node, std::set<std::string>& set_imports) override;
+
 protected:
     void OnPageChanged(wxRibbonBarEvent& event);
 };

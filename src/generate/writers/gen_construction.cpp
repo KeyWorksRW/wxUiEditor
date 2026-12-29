@@ -239,7 +239,14 @@ void BaseCodeGenerator::GenConstruction(Node* node)
         }
         EndBrace();
         gen_code.clear();
-        gen_code.NodeName().Function("Realize(").EndFunction();
+        // The six kwxFFI lanes may need their own receiver form for Realize() rather than the
+        // C++ `rbnToolBar.Realize()` shape (RibbonToolBarGenerator emits `rbnToolBar.Realize()`,
+        // `realize(tb)`, `tb:Realize()`, `rbn_tool_bar.realize()`, or
+        // `ignored_result = wx_ribbon_tool_bar_realize(tb)` per lane).
+        if (!(gen_code.is_ffi() && generator->AfterChildrenCode(gen_code)))
+        {
+            gen_code.NodeName().Function("Realize(").EndFunction();
+        }
         m_source->writeLine(gen_code);
         return;
     }
@@ -248,7 +255,14 @@ void BaseCodeGenerator::GenConstruction(Node* node)
     {
         RibbonGalleryGenerator::GenerateGalleryItems(node, m_source, m_language);
         gen_code.clear();
-        gen_code.NodeName().Function("Realize(").EndFunction();
+        // The six kwxFFI lanes may need their own receiver form for Realize() rather than the
+        // C++ `rbnGallery.Realize()` shape (RibbonGalleryGenerator emits `realize(g)`,
+        // `g:Realize()`, `rbn_gallery.realize()`, or
+        // `ignored_result = wx_ribbon_gallery_realize(g)` per lane).
+        if (!(gen_code.is_ffi() && generator->AfterChildrenCode(gen_code)))
+        {
+            gen_code.NodeName().Function("Realize(").EndFunction();
+        }
         m_source->writeLine(gen_code);
         return;
     }
@@ -280,15 +294,25 @@ void BaseCodeGenerator::GenConstruction(Node* node)
              !node->is_Type(type_tool_separator) && !node->is_Type(type_tool_dropdown))
     {
         gen_code.clear();
-        if (parent->is_Type(type_toolbar_form) || parent->is_Type(type_aui_toolbar_form))
+        if (gen_code.is_ffi())
+        {
+            // The six kwxFFI lanes add a control through the toolbar's own AddControl(control,
+            // label) member, which returns the tool-item wrapper. ParentName().Function() has no
+            // FFI spelling for this: it produced `auiToolBarAddControl(slider)` in Julia and
+            // `auiToolBar_AddControl(slider)` in Fortran -- neither is a wrapper symbol.
+            GenFfiToolBarAddControl(gen_code);
+            m_source->writeLine(gen_code);
+        }
+        else if (parent->is_Type(type_toolbar_form) || parent->is_Type(type_aui_toolbar_form))
         {
             gen_code.Str("AddControl(").as_string(prop_var_name).EndFunction();
+            m_source->writeLine(gen_code);
         }
         else
         {
             gen_code.ParentName().Function("AddControl(").NodeName().EndFunction();
+            m_source->writeLine(gen_code);
         }
-        m_source->writeLine(gen_code);
     }
     else if (node->get_GenType() == type_widget && parent->is_Gen(gen_wxChoicebook))
     {

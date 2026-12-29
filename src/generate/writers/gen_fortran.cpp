@@ -33,10 +33,20 @@ using namespace GenEnum;
 // True when the node's construction emits a Fortran local that the body assigns to. A form is
 // declared separately as `form_window`; a menu item is appended straight to its menu (no wrapper
 // object); a spacer emits nothing for Fortran. A submenu emits `submenu = wx_menu_create(...)`.
+// A pseudo toolbar child (auitool, toolSeparator, auitool_stretchable, ...) is not a wxWidgets
+// class at all: it emits a single call on its parent toolbar, so it declares no wrapper local. The
+// same holds for the pseudo wxInfoBar child (`infobar_btn`): it emits one
+// wx_info_bar_add_button() call on the parent bar, and kwxFortran has no `infobar_btn` module
+// nor an `infobar_btn_t` derived type to declare. The pseudo ribbon children (`ribbonButton`,
+// `ribbonGalleryItem`) are the same kind of non-class: each emits an AddButton()/Append() call on
+// its parent bar or gallery, so `use ribbon_button` / `use ribbon_gallery_item` and
+// `type(ribbonbutton_t)` cannot resolve -- kwxFortran has no such module (the build failed with
+// "Cannot open module file 'ribbon_button.mod' for reading").
 [[nodiscard]] static bool NeedsFortranLocal(Node* node)
 {
     if (node->is_Form() || node->is_Gen(gen_wxMenuItem) || node->is_Gen(gen_separator) ||
-        node->is_Gen(gen_spacer))
+        node->is_Gen(gen_spacer) || IsFfiToolBarChild(node) || IsFfiInfoBarChild(node) ||
+        IsFfiRibbonChild(node))
     {
         return false;
     }
@@ -60,6 +70,33 @@ struct FortranScratchLocals
     // wx_box_sizer_add_spacer() returns a wxsizeritem_t (wx_box_sizer.f90:40), which Fortran cannot
     // discard, so a spacer with proportion 0 is captured in a fixed local.
     bool needs_spacer_item { false };
+    // Every wxAuiToolBar / wxToolBar Add* member returns the tool-item wrapper (wxauitoolbaritem_t
+    // / wxtoolbartoolbase_t), a derived type Fortran cannot discard. One fixed local per container
+    // class holds each returned item, plus the bitmap handles the Add* member needs.
+    bool needs_aui_item { false };
+    bool needs_aui_bundle { false };
+    bool needs_aui_disabled_bundle { false };
+    bool needs_toolbar_item { false };
+    bool needs_toolbar_bundle { false };
+    bool needs_toolbar_disabled_bundle { false };
+    // A wxRibbonToolBar child (ribbonTool) adds itself with wx_ribbon_tool_bar_add_tool(), which
+    // returns type(wxribbontoolbartoolbase_t) -- a derived type Fortran cannot discard -- and
+    // takes two class(wxbitmap_t) dummies. The result lands in the ribbon_item scratch local
+    // (FFI_FORTRAN_RIBBON_ITEM_LOCAL) and the handles in ribbon_item_bmp /
+    // ribbon_item_disabled_bmp.
+    bool needs_ribbon_item { false };
+    // wx_aui_tool_bar_add_tool_bundle / wx_tool_bar_add_tool_bundle take a `class(wxobject_t)`
+    // client-data dummy, which c_null_ptr cannot satisfy -- a wxobject_t local with a null ptr is
+    // what the compiled port passes (kwxFortran/samples/aui/aui.f90:3651-3658).
+    bool needs_no_client_data { false };
+    // A ribbonButton adds itself with wx_ribbon_button_bar_add_button(), which takes four
+    // class(wxbitmap_t) dummies and returns type(wxribbonbuttonbarbuttonbase_t) -- neither a
+    // function result nor c_null_ptr can satisfy those dummies (wx_ribbon_button_bar.f90:205).
+    // The handles land in <local>_bmp / <local>_null_bmp and the result in <local>.
+    bool needs_ribbon_button_item { false };
+    // A ribbonGalleryItem adds itself with wx_ribbon_gallery_append(), which takes one
+    // class(wxbitmap_t) dummy and returns type(wxribbongalleryitem_t) (wx_ribbon_gallery.f90:181).
+    bool needs_ribbon_gallery_item { false };
 };
 
 // A `use` import and, when the set is non-empty, the `only:` list that restricts it. A bare `use`
@@ -79,7 +116,7 @@ using FortranImports = std::map<std::string, std::set<std::string>>;
 // The list is filled by scanning the generated body instead of by per-emitter conditions: a
 // condition that drifts from the emitter it mirrors reinstates exactly that error, which is how
 // wxFileSelectorDefaultWildcardStr came to be called but not imported (quick_mainframe.f90:102).
-static constexpr std::array<std::string_view, 8> s_fortran_free_functions {
+static constexpr std::array<std::string_view, 14> s_fortran_free_functions {
     "kwx_system_settings_get_colour",    // EmitFfiColourSetting() (code_gen.cpp)
     "wxFileSelectorDefaultWildcardStr",  // FilePickerGenerator::ConstructionCode()
                                          // (gen_file_picker.cpp) and gen_file_ctrl.cpp
@@ -98,11 +135,27 @@ static constexpr std::array<std::string_view, 8> s_fortran_free_functions {
     // its own entry here -- the scan imports only the names this array lists.
     "wxART_TIP",    // Code::GenerateARTBundle() art id (image_gen.cpp)
     "wxART_OTHER",  // Code::GenerateARTBundle() default art client (image_gen.cpp)
+    // A wxAuiToolBar / wxToolBar tool's bitmap property names an art id that becomes an argument of
+    // wx_art_provider_get_bitmap_bundle(); wxART_TOOLBAR is the client the toolbar samples pass
+    // (kwxFortran/samples/aui/aui.f90:3490).
+    "wxART_TOOLBAR",
+    // The ribbon-bitmap art ids the quick fixture's ribbonTool (`wxART_FOLDER_OPEN`), ribbonButton
+    // (`wxART_GO_BACK`) and ribbonGalleryItem (`wxART_QUESTION` | `wxART_MESSAGE_BOX`) properties
+    // name: each becomes an argument of wx_art_provider_get_bitmap() and is a wx_free_functions
+    // member, so it needs its own entry here.
+    "wxART_FOLDER_OPEN",
+    "wxART_GO_BACK",
+    "wxART_QUESTION",
+    "wxART_MESSAGE_BOX",
     // wxBitmapToggleButtonGenerator::SettingsCode() applies its bitmap properties through
     // wx_any_button_set_*, whose argument comes from Code::GenerateARTBundle(); a wxART_* id the
     // .wxui names is a wx_free_functions member, so it needs its own entry.
     "wxART_FILE_OPEN",
     "wxART_CLOSE",
+    // CloseButtonGenerator::ConstructionCode() passes these two art ids to
+    // wx_art_provider_get_bitmap_bundle(). wxART_CLOSE is listed above; wxART_BUTTON is its
+    // client id.
+    "wxART_BUTTON",
 };
 
 // Walks the form's node tree and collects the `use` modules, the local declarations and the scratch
@@ -145,10 +198,148 @@ static void CollectFortranTree(Node* node, LanguageStrategy* strategy, FortranIm
     // `use prop_grid_item`, neither of which exists (the Fortran build failed with "Cannot open
     // module file 'prop_grid_category.mod'"). Their creators live in wx_property_category and
     // wx_string_property, imported where the append statement needs them.
+    //
+    // A pseudo toolbar child (auitool, toolSeparator, auitool_stretchable, ...) is the same kind of
+    // non-class: it emits a call on its parent toolbar, so the meta name would produce `use
+    // auitool` and `type(auitool_t)` -- neither of which exists (the build failed with "Cannot open
+    // module file 'auitool.mod'"). The toolbar's own module is collected from the toolbar node
+    // itself.
+    //
+    // The pseudo wxInfoBar child (`infobar_btn`) is the same kind of non-class: its meta name
+    // produced `use infobar_btn` and `type(infobar_btn_t)` -- neither of which exists in
+    // kwxFortran. The wx_info_bar module its call needs is already collected from the parent
+    // wxInfoBar node.
+    //
+    // The pseudo ribbon children (`ribbonButton`, `ribbonGalleryItem`) are the same kind of
+    // non-class: their meta names produced `use ribbon_button` and `use ribbon_gallery_item` --
+    // neither module exists in kwxFortran (the build failed with "Cannot open module file
+    // 'ribbon_button.mod' for reading"). The wx_ribbon_button_bar / wx_ribbon_gallery modules the
+    // calls need are collected from the parent bar and gallery nodes.
     if (!node->is_Gen(gen_propGridCategory) && !node->is_Gen(gen_propGridItem) &&
-        !node->is_Gen(gen_spacer))
+        !node->is_Gen(gen_spacer) && !IsFfiToolBarChild(node) && !IsFfiInfoBarChild(node) &&
+        !IsFfiRibbonChild(node))
     {
         modules.try_emplace(MakeIdentifier(GetFfiClassName(class_name), GenLang::fortran));
+    }
+
+    // A toolbar child's Add* member returns the tool-item wrapper, which Fortran assigns to a
+    // fixed scratch local. This covers BOTH the pseudo toolbar children (auitool, toolSeparator,
+    // auitool_stretchable, ...) AND a real control parented to the toolbar (wxSlider, wxSpinCtrl
+    // -- GenConstruction() emits `AddControl` for those, and that member returns the item too).
+    // The local's type (and module) depends on the container class: wxauitoolbaritem_t from
+    // wx_aui_tool_bar_item for a wxAuiToolBar child, or wxtoolbartoolbase_t from
+    // wx_tool_bar_tool_base for a wxToolBar child. The bitmap handle the Add* member takes is a
+    // class(wxbitmapbundle_t) wrapper that needs its own declared local (a function result cannot
+    // satisfy a polymorphic dummy).
+    if (node->get_Parent() && node->get_Parent()->is_ToolBar())
+    {
+        const bool toolbar_parent =
+            node->get_Parent()->is_Gen(gen_wxToolBar) || node->get_Parent()->is_Gen(gen_ToolBar);
+        modules.try_emplace(toolbar_parent ? "wx_tool_bar" : "wx_aui_tool_bar");
+        // The item wrapper a member returns is the CONTAINER's class: every wxAuiToolBar Add*
+        // returns wxAuiToolBarItem, every wxToolBar Add* returns wxToolBarToolBase.
+        if (toolbar_parent)
+        {
+            scratch.needs_toolbar_item = true;
+            modules.try_emplace("wx_tool_bar_tool_base");
+        }
+        else
+        {
+            scratch.needs_aui_item = true;
+            modules.try_emplace("wx_aui_tool_bar_item");
+        }
+        // The bitmap-handle locals follow the CONTAINER class, because GenFfiAuiToolCode() names
+        // them after the item local it picked from the container too. The disabled-face bundle is
+        // needed only when the emitted member's signature takes one (every Add* member except the
+        // AUI AddToolByLabelBundle, which is emitted when the container is an AUI toolbar and the
+        // long-help property is unset).
+        const bool takes_bitmap = node->is_Gen(gen_auitool) || node->is_Gen(gen_tool);
+        if (takes_bitmap)
+        {
+            const bool needs_disabled = toolbar_parent || node->HasValue(prop_statusbar);
+            if (toolbar_parent)
+            {
+                scratch.needs_toolbar_bundle = true;
+                scratch.needs_toolbar_disabled_bundle = needs_disabled;
+            }
+            else
+            {
+                scratch.needs_aui_bundle = true;
+                scratch.needs_aui_disabled_bundle = needs_disabled;
+            }
+            scratch.needs_no_client_data = scratch.needs_no_client_data || needs_disabled;
+            modules.try_emplace("wx_bitmap_bundle");
+            if (node->as_string(prop_bitmap).contains("Art"))
+            {
+                // A tool's art-provider bitmap is built by wx_art_provider_get_bitmap_bundle()
+                // (wx_art_provider.f90:63), a module no node class names.
+                modules.try_emplace("wx_art_provider");
+            }
+        }
+        // A tool whose initial state is not normal is followed by
+        // wx_aui_tool_bar_item_set_state(item, state) -- declared in wx_aui_tool_bar_item, a module
+        // no node class names (and which the pseudo toolbar children already pull in).
+        if (node->is_Gen(gen_auitool) && node->HasProp(prop_initial_state) &&
+            node->as_string(prop_initial_state) != "wxAUI_BUTTON_STATE_NORMAL")
+        {
+            modules.try_emplace("wx_aui_tool_bar_item");
+        }
+    }
+
+    // A ribbonTool adds itself to its parent wxRibbonToolBar through the six-argument AddTool(),
+    // whose result is a wxribbontoolbartoolbase_t Fortran cannot discard and whose two bitmap
+    // dummies are class(wxbitmap_t) (wx_ribbon_tool_bar.f90:169). The handles are materialized
+    // in declared locals, and the two modules are collected here because the ribbonTool node
+    // class name ("ribbonTool") resolves to nothing importable in kwxFortran.
+    if (node->is_Gen(gen_ribbonTool))
+    {
+        scratch.needs_ribbon_item = true;
+        modules.try_emplace("wx_ribbon_tool_bar");
+        modules.try_emplace("wx_bitmap");
+        if (node->HasValue(prop_bitmap) && node->as_string(prop_bitmap).contains("Art"))
+        {
+            // The art-provider bitmap is built by wx_art_provider_get_bitmap()
+            // (wx_art_provider.f90:38), a module no node class names.
+            modules.try_emplace("wx_art_provider");
+        }
+    }
+
+    // A ribbonButton adds itself to its parent wxRibbonButtonBar through the six-argument
+    // AddButton(), whose result is a wxribbonbuttonbarbuttonbase_t Fortran cannot discard and
+    // whose four bitmap dummies are class(wxbitmap_t) (wx_ribbon_button_bar.f90:205). The handles
+    // are materialized in declared locals, and the modules are collected here because the
+    // ribbonButton node class name ("ribbonButton") resolves to nothing importable in kwxFortran.
+    if (node->is_Gen(gen_ribbonButton))
+    {
+        scratch.needs_ribbon_button_item = true;
+        modules.try_emplace("wx_ribbon_button_bar");
+        modules.try_emplace("wx_bitmap");
+        if (node->HasValue(prop_bitmap) && node->as_string(prop_bitmap).contains("Art"))
+        {
+            modules.try_emplace("wx_art_provider");
+        }
+    }
+
+    // A ribbonGalleryItem adds itself to its parent wxRibbonGallery through the two-argument
+    // Append(), whose result is a wxribbongalleryitem_t Fortran cannot discard and whose bitmap
+    // dummy is class(wxbitmap_t) (wx_ribbon_gallery.f90:181).
+    if (node->is_Gen(gen_ribbonGalleryItem))
+    {
+        scratch.needs_ribbon_gallery_item = true;
+        modules.try_emplace("wx_ribbon_gallery");
+        modules.try_emplace("wx_bitmap");
+        if (node->HasValue(prop_bitmap) && node->as_string(prop_bitmap).contains("Art"))
+        {
+            modules.try_emplace("wx_art_provider");
+        }
+    }
+
+    // A wxRibbonGallery's AfterChildrenCode() emits wx_ribbon_control_realize(): kwxFortran's
+    // wx_ribbon_gallery module declares no realize -- the wrapper is the base class procedure
+    // (wx_ribbon_control.f90:100), which no node class names.
+    if (node->is_Gen(gen_wxRibbonGallery))
+    {
+        modules.try_emplace("wx_ribbon_control");
     }
 
     // A static box sizer creates the wxStaticBox handle `<sizer>_box` first
@@ -219,6 +410,41 @@ static void CollectFortranTree(Node* node, LanguageStrategy* strategy, FortranIm
                             "_content");
     }
 
+    // A wxRibbonBar's art provider is materialized in a declared local: the
+    // wx_ribbon_bar_set_art_provider dummy is `class(wxribbonartprovider_t)`
+    // (wx_ribbon_bar.f90:395), which a function result cannot satisfy. GenFfiRibbonArtProvider()
+    // (gen_common.cpp) names the local `<local>_art_provider` and calls the creator in the
+    // provider's own module, which no node class names. wxRibbonDefaultArtProvider is an L0 typedef
+    // (wx/ribbon/art.h:1088), so the Default theme installs the MSW provider -- the substitution
+    // the compiled port makes (kwxFortran/samples/ribbon/ribbon.f90:2171).
+    // A wxRibbonPage's icon dummy is `class(wxbitmap_t)`, which a function result cannot
+    // satisfy (wx_ribbon_page.f90:103), so RibbonPageGenerator::ConstructionCode() materializes the
+    // bitmap in the declared local `<local>_icon` and releases it after the constructor copies it.
+    // wxRibbonPanel declares the same dummy (wx_ribbon_panel.f90:168) and its generator does the
+    // same, so both nodes take this declaration and the wx_bitmap import.
+    // An absent bitmap uses wx_bitmap_create_default(), a module no node class names.
+    if (node->is_Gen(gen_wxRibbonPage) || node->is_Gen(gen_wxRibbonPanel))
+    {
+        declarations.insert("type(wxbitmap_t) :: " + FfiLocalName(node, GenLang::fortran) +
+                            "_icon");
+        modules.try_emplace("wx_bitmap");
+        if (node->HasValue(prop_bitmap) && node->as_string(prop_bitmap).contains("Art"))
+        {
+            modules.try_emplace("wx_art_provider");
+        }
+    }
+
+    if (node->is_Gen(gen_wxRibbonBar))
+    {
+        const std::string provider_class(GetFfiRibbonArtProviderClass(node->as_string(prop_theme)));
+        if (!provider_class.empty())
+        {
+            declarations.insert("type(" + strategy->ClassTypeName(provider_class) +
+                                ") :: " + FfiLocalName(node, GenLang::fortran) + "_art_provider");
+            modules.try_emplace(GetFfiFortranRibbonArtProviderModule(provider_class));
+        }
+    }
+
     // A colour property emits wx_colour_create_utf8 / wx_colour_delete (module wx_colour).
     // Neither is a node class, so the tree walk cannot discover them.
     if (node->HasValue(prop_foreground_colour) || node->HasValue(prop_background_colour))
@@ -284,6 +510,21 @@ static void CollectFortranTree(Node* node, LanguageStrategy* strategy, FortranIm
             // An SVG/XPM/embedded bundle decodes through the raw C interface
             // (wxBitmapBundle_CreateFromSVGBase64 / wxBitmap_CreateFromBase64), which the module
             // already imports unconditionally as `use kwxffi` (kwxffi_gen.f90:4).
+        }
+
+        // CloseButton builds its art-provider bundle with wx_art_provider_get_bitmap_bundle()
+        // (wx_art_provider.f90:63) and passes it to wx_bitmap_button_create_with_bundle(), whose
+        // bitmap dummy is `class(wxbitmapbundle_t)` (wx_bitmap_button.f90:53) -- a function result
+        // cannot satisfy that dummy, so the handle is materialized in `<local>_bundle` and released
+        // with wx_bitmap_bundle_delete() (wx_bitmap_bundle.f90:55) once the constructor copied it.
+        // class_name is wxBitmapButton via GetFfiDeclClass(), so neither wx_art_provider nor
+        // wx_bitmap_bundle is discovered from the node's class and both are imported here.
+        if (node->is_Gen(gen_CloseButton))
+        {
+            modules.try_emplace("wx_art_provider");
+            modules.try_emplace("wx_bitmap_bundle");
+            declarations.insert(
+                "type(wxbitmapbundle_t) :: " + FfiLocalName(node, GenLang::fortran) + "_bundle");
         }
 
         // wxBitmapToggleButton takes a real wxBitmap in its constructor (its dummy is
@@ -454,6 +695,17 @@ static void CollectFortranTree(Node* node, LanguageStrategy* strategy, FortranIm
                 break;
             }
         }
+    }
+    if (node->is_Gen(gen_wxAuiToolBar) || node->is_Gen(gen_wxToolBar) ||
+        node->is_Gen(gen_wxRibbonToolBar) || node->is_Gen(gen_wxRibbonButtonBar) ||
+        node->is_Gen(gen_wxRibbonGallery))
+    {
+        // AfterChildrenCode() emits wx_aui_tool_bar_realize / wx_tool_bar_realize /
+        // wx_ribbon_tool_bar_realize / wx_ribbon_button_bar_realize / wx_ribbon_control_realize,
+        // which return logical (wx_aui_tool_bar.f90:311, wx_tool_bar.f90:374,
+        // wx_ribbon_tool_bar.f90:448, wx_ribbon_button_bar.f90:495, wx_ribbon_control.f90:100);
+        // Fortran cannot discard it.
+        scratch.needs_ignored_logical = true;
     }
     if (node->is_Gen(gen_wxGrid) &&
         (node->as_bool(prop_native_col_header) || node->as_bool(prop_drag_col_move)))
@@ -665,6 +917,84 @@ void FortranCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_type
         // wx_box_sizer_add_spacer() returns a wxsizeritem_t that each spacer reassigns.
         m_source->writeLine("type(wxsizeritem_t) :: spacer_item");
     }
+    if (scratch_locals.needs_aui_item)
+    {
+        // Every wxAuiToolBar Add* member (add_tool_by_label_bundle, add_control, add_separator,
+        // add_label, add_spacer, add_stretch_spacer) returns a wxAuiToolBarItem; Fortran cannot
+        // discard it, so each call reassigns this fixed local.
+        m_source->writeLine(std::string("type(wxauitoolbaritem_t) ::") + " " +
+                            std::string(FFI_FORTRAN_AUI_ITEM_LOCAL));
+    }
+    if (scratch_locals.needs_aui_bundle)
+    {
+        // The AUI tool's bitmap dummy is class(wxbitmapbundle_t), which a function result cannot
+        // satisfy, so the handle is materialized in this local first.
+        m_source->writeLine(std::string("type(wxbitmapbundle_t) ::") + " " +
+                            std::string(FFI_FORTRAN_AUI_ITEM_LOCAL) + "_bundle");
+    }
+    if (scratch_locals.needs_aui_disabled_bundle)
+    {
+        // The AUI tool's add_tool_bundle member takes a disabled-bitmap dummy as well; an empty
+        // bundle stands in for wxNullBitmap.
+        m_source->writeLine(std::string("type(wxbitmapbundle_t) ::") + " " +
+                            std::string(FFI_FORTRAN_AUI_ITEM_LOCAL) + "_disabled_bundle");
+    }
+    if (scratch_locals.needs_toolbar_item)
+    {
+        // A wxToolBar Add* member returns a wxToolBarToolBase; Fortran cannot discard it.
+        m_source->writeLine(std::string("type(wxtoolbartoolbase_t) ::") + " " +
+                            std::string(FFI_FORTRAN_TOOLBAR_ITEM_LOCAL));
+    }
+    if (scratch_locals.needs_toolbar_bundle)
+    {
+        m_source->writeLine(std::string("type(wxbitmapbundle_t) ::") + " " +
+                            std::string(FFI_FORTRAN_TOOLBAR_ITEM_LOCAL) + "_bundle");
+    }
+    if (scratch_locals.needs_toolbar_disabled_bundle)
+    {
+        m_source->writeLine(std::string("type(wxbitmapbundle_t) ::") + " " +
+                            std::string(FFI_FORTRAN_TOOLBAR_ITEM_LOCAL) + "_disabled_bundle");
+    }
+    if (scratch_locals.needs_no_client_data)
+    {
+        // The add_tool_bundle client-data dummy is `class(wxobject_t)`, which c_null_ptr cannot
+        // satisfy; a wxobject_t local with a null ptr is what the compiled port passes
+        // (kwxFortran/samples/aui/aui.f90:3651-3658).
+        m_source->writeLine("type(wxobject_t) :: no_client_data");
+    }
+    if (scratch_locals.needs_ribbon_item)
+    {
+        // wx_ribbon_tool_bar_add_tool() returns a wxRibbonToolBarToolBase (a derived type Fortran
+        // cannot discard) and takes two class(wxbitmap_t) dummies, which a function result cannot
+        // satisfy (wx_ribbon_tool_bar.f90:169-182).
+        m_source->writeLine(std::string("type(wxribbontoolbartoolbase_t) ::") + " " +
+                            std::string(FFI_FORTRAN_RIBBON_ITEM_LOCAL));
+        m_source->writeLine(std::string("type(wxbitmap_t) ::") + " " +
+                            std::string(FFI_FORTRAN_RIBBON_ITEM_LOCAL) + "_bmp");
+        m_source->writeLine(std::string("type(wxbitmap_t) ::") + " " +
+                            std::string(FFI_FORTRAN_RIBBON_ITEM_LOCAL) + "_disabled_bmp");
+    }
+    if (scratch_locals.needs_ribbon_button_item)
+    {
+        // wx_ribbon_button_bar_add_button() returns a wxRibbonButtonBarButtonBase (a derived type
+        // Fortran cannot discard) and takes four class(wxbitmap_t) dummies, which neither a
+        // function result nor c_null_ptr can satisfy (wx_ribbon_button_bar.f90:205).
+        m_source->writeLine(std::string("type(wxribbonbuttonbarbuttonbase_t) ::") + " " +
+                            std::string(FFI_FORTRAN_RIBBON_BUTTON_ITEM_LOCAL));
+        m_source->writeLine(std::string("type(wxbitmap_t) ::") + " " +
+                            std::string(FFI_FORTRAN_RIBBON_BUTTON_ITEM_LOCAL) + "_bmp");
+        m_source->writeLine(std::string("type(wxbitmap_t) ::") + " " +
+                            std::string(FFI_FORTRAN_RIBBON_BUTTON_ITEM_LOCAL) + "_null_bmp");
+    }
+    if (scratch_locals.needs_ribbon_gallery_item)
+    {
+        // wx_ribbon_gallery_append() returns a wxRibbonGalleryItem (a derived type Fortran cannot
+        // discard) and takes one class(wxbitmap_t) dummy (wx_ribbon_gallery.f90:181).
+        m_source->writeLine(std::string("type(wxribbongalleryitem_t) ::") + " " +
+                            std::string(FFI_FORTRAN_RIBBON_GALLERY_ITEM_LOCAL));
+        m_source->writeLine(std::string("type(wxbitmap_t) ::") + " " +
+                            std::string(FFI_FORTRAN_RIBBON_GALLERY_ITEM_LOCAL) + "_bmp");
+    }
 
     if (!m_embedded_images.empty())
     {
@@ -673,6 +1003,12 @@ void FortranCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_type
     }
     m_source->writeLine();
     m_source->writeLine("parent_window%ptr = parent");
+    if (scratch_locals.needs_no_client_data)
+    {
+        // The client-data object starts out null, which is what the C++ path passes as nullptr.
+        m_source->writeLine("no_client_data%ptr = c_null_ptr");
+        m_source->writeLine("no_client_data%owned = .false.");
+    }
 
     size_t body_start = 0;
     while (body_start <= body_text.size())

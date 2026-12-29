@@ -181,6 +181,9 @@ void RustCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_type,
     // bitmap_toggle_button, :193 context_help_button, :808 simplebook, :947 treebook), so a bare
     // `Simplebook::new_full` / `Treebook::new_full` / `ContextHelpButton::new_full` /
     // `BitmapToggleButton::new_full` does not resolve without the import.
+    // BitmapButton::create_with_bundle is emitted for the CloseButton node; the wrapper type
+    // lives in its own module with no crate-root re-export (lib.rs:116 bitmap_button).
+    m_source->writeLine("use wx::bitmap_button::BitmapButton;");
     m_source->writeLine("use wx::bitmap_toggle_button::BitmapToggleButton;");
     m_source->writeLine("use wx::context_help_button::ContextHelpButton;");
     m_source->writeLine("use wx::simplebook::Simplebook;");
@@ -193,6 +196,33 @@ void RustCodeGenerator::GenerateClass(GenLang language, PANEL_PAGE panel_type,
     m_source->writeLine("use wx::grid::Grid;");
     m_source->writeLine("use wx::splitter_window::SplitterWindow;");
     m_source->writeLine("use wx::tree_ctrl::TreeCtrl;");
+    // The toolbar tree (wxAuiToolBar + its children), wxInfoBar and the bundle type the tool
+    // Add* members take each live in their own module with no crate-root re-export, so the
+    // emitted `AuiToolBar::new_full`, `InfoBar::new_full` and `BitmapBundle::create_default`
+    // do not resolve without the import (lib.rs:92 aui_tool_bar, :110 bitmap_bundle, :523
+    // info_bar).
+    m_source->writeLine("use wx::aui_tool_bar::AuiToolBar;");
+    m_source->writeLine("use wx::bitmap_bundle::BitmapBundle;");
+    m_source->writeLine("use wx::info_bar::InfoBar;");
+    // The ribbon bar, the ribbon page, the ribbon panel and the two art providers its theme
+    // property installs each live in their own module with no crate-root re-export (lib.rs:728
+    // ribbon_bar, :739 ribbon_page, :740 ribbon_panel, :727 ribbon_aui_art_provider,
+    // :737 ribbon_msw_art_provider), so `RibbonBar::new_full`, `RibbonPage::new_full`,
+    // `RibbonPanel::new_full` and `RibbonMSWArtProvider::create_default` do not resolve without the
+    // imports.
+    // wxRibbonToolBar lives in its own module as well (lib.rs:742 ribbon_tool_bar), so
+    // `RibbonToolBar::new_full` does not resolve without the import either.
+    m_source->writeLine("use wx::ribbon_bar::RibbonBar;");
+    m_source->writeLine("use wx::ribbon_page::RibbonPage;");
+    m_source->writeLine("use wx::ribbon_panel::RibbonPanel;");
+    m_source->writeLine("use wx::ribbon_tool_bar::RibbonToolBar;");
+    // wxRibbonButtonBar and wxRibbonGallery live in their own modules too (lib.rs:730
+    // ribbon_button_bar, :734 ribbon_gallery), so `RibbonButtonBar::new_full` and
+    // `RibbonGallery::new_full` do not resolve without the imports either.
+    m_source->writeLine("use wx::ribbon_button_bar::RibbonButtonBar;");
+    m_source->writeLine("use wx::ribbon_gallery::RibbonGallery;");
+    m_source->writeLine("use wx::ribbon_aui_art_provider::RibbonAUIArtProvider;");
+    m_source->writeLine("use wx::ribbon_msw_art_provider::RibbonMSWArtProvider;");
     m_source->writeLine();
 
     m_source->writeLine("pub fn " + entry_name + "(parent: *mut c_void) -> Option<" + return_type +

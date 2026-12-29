@@ -496,8 +496,7 @@ int VerifySampleDlg::FindInitialSelection() const
         return ancestor_selection;
     }
 
-    const int preference_selection =
-        IndexOfLanguage(Project.as_string(prop_code_preference).wx());
+    const int preference_selection = IndexOfLanguage(Project.as_string(prop_code_preference).wx());
     if (preference_selection != -1)
     {
         return preference_selection;
@@ -519,7 +518,8 @@ void VerifySampleDlg::LoadLanguageFields()
     if (config && !base_path.empty())
     {
         has_stored_values = config->Exists(base_path + "/compile_command") ||
-            config->Exists(base_path + "/cwd") || config->Exists(base_path + "/run_command");
+                            config->Exists(base_path + "/cwd") ||
+                            config->Exists(base_path + "/run_command");
     }
 
     if (has_stored_values)
@@ -574,10 +574,10 @@ void VerifySampleDlg::LoadLanguageFields()
 
 void VerifySampleDlg::SaveLanguageFields()
 {
-    const wxString language =
-        (m_last_lang_selection >= 0 && static_cast<size_t>(m_last_lang_selection) < m_languages.size())
-            ? m_languages[static_cast<size_t>(m_last_lang_selection)]
-            : GetCurrentLanguage();
+    const wxString language = (m_last_lang_selection >= 0 &&
+                               static_cast<size_t>(m_last_lang_selection) < m_languages.size()) ?
+                                  m_languages[static_cast<size_t>(m_last_lang_selection)] :
+                                  GetCurrentLanguage();
     const wxString base_path = GetConfigBasePath(language);
     if (base_path.empty())
     {
@@ -857,8 +857,8 @@ void VerifySampleDlg::OnCheck(wxCommandEvent& /* event */)
     command.Trim(true).Trim(false);
     if (command.empty())
     {
-        AppendLog(wxString::Format("no compile/check command configured for %s",
-                                   GetCurrentLanguage()));
+        AppendLog(
+            wxString::Format("no compile/check command configured for %s", GetCurrentLanguage()));
         return;
     }
 

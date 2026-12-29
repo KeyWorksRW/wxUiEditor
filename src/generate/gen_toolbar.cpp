@@ -10,6 +10,7 @@
 #include "gen_toolbar.h"
 
 #include "code.h"           // Code -- Helper class for generating code
+#include "ffi_names.h"      // FfiLocalName (the toolbar's own local)
 #include "gen_common.h"     // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"  // Common XRC generating functions
 #include "mainframe.h"      // MainFrame -- Main window frame
@@ -509,6 +510,16 @@ bool ToolBarGenerator::SettingsCode(Code& code)
 
 bool ToolBarGenerator::AfterChildrenCode(Code& code)
 {
+    // Realize() is an argument-less member returning a bool (logical in Fortran, which cannot
+    // discard it); the operator form below names no wrapper member.
+    if (code.is_ffi())
+    {
+        GenFfiNoArgCall(code, { "wxToolBar", "Realize", "realize",
+                                FfiLocalName(code.node(), code.get_language()),
+                                FfiFortranResult::logical });
+        return true;
+    }
+
     code.NodeName().Function("Realize(").EndFunction();
 
     return true;

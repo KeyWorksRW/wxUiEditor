@@ -469,6 +469,13 @@ public:
     // Adds wxClass, Wx::Class, wx.Class, or any other language-required class name variant.
     Code& Class(wxue::string_view text);
 
+    // Adds a wx class name used as an expression through the same language mapping
+    // CreateClass() uses: the Python module prefix from g_map_python_prefix (wxRibbonBar ->
+    // wx.ribbon.RibbonBar), the class prefix plus the Ruby ".new" construction suffix, and the
+    // bare wx class name for C++. Use this where a class name appears in an expression rather
+    // than being constructed by CreateClass().
+    void AddClassNameForLanguage(const std::string& class_name);
+
     // Adds " = "
     // If class_name is specified, adds the " = new wxClass;" for C++ or normal
     // class assignment for other languages.
@@ -766,7 +773,6 @@ protected:
     bool HandleCppSubclass();
     [[nodiscard]] std::string DetermineClassName(bool use_generic,
                                                  wxue::string_view override_name) const;
-    void AddClassNameForLanguage(const std::string& class_name);
     void AddSubclassParams();
 
     // Helper methods for WxSize() - called internally to reduce complexity

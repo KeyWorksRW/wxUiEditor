@@ -75,6 +75,25 @@ struct FfiFormInfo
 // the class, and neither `book_page` nor `bookpage_t` exists in kwxFortran.
 [[nodiscard]] std::string GetFfiDeclClass(Node* node);
 
+// True for the pseudo toolbar children (auitool, toolSeparator, auitool_stretchable, ...). None of
+// them is a wxWidgets class: each emits a single call on its parent toolbar (AddTool, AddSeparator,
+// AddStretchSpacer, ...), so it constructs no wrapper of its own and neither a module
+// (`use auitool`) nor a derived type (`type(auitool_t)`) can be derived from its declaration name.
+[[nodiscard]] bool IsFfiToolBarChild(const Node* node);
+
+// True for the pseudo wxInfoBar child (`infobar_btn`). It is not a wxWidgets class either: its
+// construction emits a single AddButton() call on the parent wxInfoBar, so it declares no wrapper
+// local of its own and neither a module (`use infobar_btn`) nor a derived type
+// (`type(infobar_btn_t)`) can be derived from its declaration name.
+[[nodiscard]] bool IsFfiInfoBarChild(const Node* node);
+
+// True for the pseudo wxRibbonButtonBar / wxRibbonGallery children (`ribbonButton`,
+// `ribbonGalleryItem`). Neither is a wxWidgets class: each emits a single AddButton()/Append() call
+// on its parent bar or gallery, so it declares no wrapper local of its own and neither a module
+// (`use ribbon_button`, `use ribbon_gallery_item`) nor a derived type (`type(ribbonbutton_t)`) can
+// be derived from its declaration name.
+[[nodiscard]] bool IsFfiRibbonChild(const Node* node);
+
 // Go: the expression naming the generated state struct's form field. A wxDialog form puts its
 // window in `state.dialog`, every other form in `state.frame` (gen_go.cpp writes both fields).
 [[nodiscard]] std::string GetGoFormReceiver(Node* form);

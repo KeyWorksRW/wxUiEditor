@@ -9,6 +9,7 @@
 #include <wx/stattext.h>  // wxStaticText base header
 #include <wx/timer.h>     // wxTimer, wxStopWatch and global time-related functions
 
+#include "ffi_names.h"        // GetRustParentRef and friends
 #include "gen_common.h"       // GeneratorLibrary -- Generator classes
 #include "gen_xrc_utils.h"    // Common XRC generating functions
 #include "node.h"             // Node class
@@ -91,6 +92,97 @@ bool InfoBarGenerator::OnPropertyChange(wxObject* /* widget */, Node* /* node */
 
 bool InfoBarGenerator::ConstructionCode(Code& code)
 {
+    // The six kwxFFI lanes construct through the wrapper factory: the class name is a type, never
+    // callable (TypeScript reported `Value of type 'typeof wxInfoBar' is not callable`), and the
+    // id is a required argument even when prop_id is wxID_ANY. Unlike every other control the
+    // factory takes only (parent, id) -- there is no pos/size/style overload:
+    //   Go         infoBar := wx.NewInfoBar(state.frame.Ptr(), wx.ID_ANY)
+    //   TypeScript const infoBar = createWxInfoBar(frame.ptr, ID_ANY)!;
+    //   Julia      infoBar = wxInfoBar(frame, KwxFFI.ID_ANY())
+    //   LuaJIT     local infoBar = wx_classes.wxInfoBar.Create(frame, wx.ID_ANY)
+    //   Rust       let info_bar = InfoBar::new_full(&frame, constants::ID_ANY());
+    //   Fortran    infoBar = wx_info_bar_create(form_window, wxID_ANY())
+    // Sources: infobar_gen.go:21, wxInfoBar_gen.ts:109, wxinfobar_gen.jl:3, wxinfobar_gen.lua:22,
+    // src/info_bar.rs:59, wx_info_bar.f90:39. (Rust's short InfoBar::new(parent) drops the id.)
+    if (code.is_ffi())
+    {
+        Node* node = code.node();
+        if (code.is_go())
+        {
+            code.NodeName()
+                .Str(" := ")
+                .Str(GetGoFactoryName("wxInfoBar"))
+                .Str("(")
+                .Str(GetGoParentRef(node));
+            GenGoWindowIdArg(code);
+            code.Str(")").Str(code.get_traits().stmt_end);
+            return true;
+        }
+        if (code.is_julia())
+        {
+            code.AddAuto()
+                .NodeName()
+                .Str(" = wxInfoBar(")
+                .Str(GetJuliaParentRef(node))
+                .Comma()
+                .Str(GetJuliaIdExpression(node))
+                .Str(")");
+            return true;
+        }
+        if (code.is_luajit())
+        {
+            code.AddAuto()
+                .NodeName()
+                .Str(" = wx_classes.wxInfoBar.Create(")
+                .Str(GetLuaJITParentRef(node))
+                .Comma()
+                .Str(GetLuaJITIdExpression(node))
+                .Str(")");
+            return true;
+        }
+        if (code.is_fortran())
+        {
+            code.NodeName()
+                .Str(" = wx_info_bar_create(")
+                .Str(GetFortranParentRef(node))
+                .Comma()
+                .Str(GetFortranIdExpression(node))
+                .Str(")");
+            return true;
+        }
+        if (code.is_rust())
+        {
+            code.Str("let ")
+                .NodeName()
+                .Str(" = InfoBar::new_full(")
+                .Str(GetRustParentRef(node))
+                .Comma()
+                .Str(GetRustIdExpression(node))
+                .Str(")")
+                .Str(code.get_traits().stmt_end);
+            return true;
+        }
+        // TypeScript: the class name is a type, never callable; createWxInfoBar returns a nullable
+        // wrapper and is asserted.
+        code.Str("const ")
+            .NodeName()
+            .Str(" = ")
+            .Str(GetTypeScriptFactoryName("wxInfoBar"))
+            .Str("(")
+            .Str(GetTypeScriptParentRef(node))
+            .Str(", ");
+        if (node->HasValue(prop_id))
+        {
+            code.Add(prop_id);
+        }
+        else
+        {
+            code.Add("wxID_ANY");
+        }
+        code.Str(")!").Str(code.get_traits().stmt_end);
+        return true;
+    }
+
     code.AddAuto().NodeName().CreateClass();
     code.ValidParentName();
     if (code.node()->as_string(prop_id) != "wxID_ANY")
@@ -104,6 +196,31 @@ bool InfoBarGenerator::ConstructionCode(Code& code)
 
 bool InfoBarGenerator::SettingsCode(Code& code)
 {
+    if (code.is_ffi())
+    {
+        // SetShowHideEffects(show, hide) and SetEffectDuration(ms) are receiver-first wrapper
+        // members: wx_info_bar_set_show_hide_effects(infoBar, a, b) (wx_info_bar.f90:121),
+        // set_show_hide_effects!(obj, a, b) (wxinfobar_gen.jl:80), and the C++
+        // `.SetShowHideEffects(` operator form is absent from every binding.
+        const std::string show =
+            GetFfiWxConstant(code, code.node()->as_constant(prop_show_effect, "info_"));
+        const std::string hide =
+            GetFfiWxConstant(code, code.node()->as_constant(prop_hide_effect, "info_"));
+        GenFfiCall(code, { "wxInfoBar", "SetShowHideEffects", "set_show_hide_effects!", "" },
+                   [&](Code& call)
+                   {
+                       call.Str(show).Comma().Str(hide);
+                   });
+
+        code.Eol();
+        GenFfiCall(code, { "wxInfoBar", "SetEffectDuration", "set_effect_duration!", "" },
+                   [&](Code& call)
+                   {
+                       call.as_string(prop_duration);
+                   });
+        return true;
+    }
+
     code.NodeName().Function("SetShowHideEffects(");
     code.AddConstant(code.node()->as_constant(prop_show_effect, "info_"));
     code.Comma().AddConstant(code.node()->as_constant(prop_hide_effect, "info_"));
